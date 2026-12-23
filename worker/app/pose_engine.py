@@ -344,5 +344,10 @@ def create_pose_engine(
     """Factory honoring POSE_ENGINE; per-call confidences apply to MediaPipe,
     RTMPose uses its own score floor."""
     if os.getenv("POSE_ENGINE", "rtmpose").strip().lower() == "rtmpose":
+        recovery = os.getenv("RIDERLENS_POSE_RECOVERY", "off").strip().lower()
+        if recovery in ("failure", "low"):
+            from .pose_recovery import RecoveryEngine
+
+            return RecoveryEngine(recovery)
         return RTMPoseEngine()
     return MediaPipeEngine(min_detection_confidence, min_tracking_confidence)
