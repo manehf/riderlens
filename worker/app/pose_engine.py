@@ -19,7 +19,39 @@ reads as honest, a hallucinated one reads as broken.
 from __future__ import annotations
 
 import os
+import threading
 from dataclasses import dataclass
+from .performance import stage
+
+
+class _ModelPair:
+    def __init__(self, factory, mode):
+        with stage("model_load"):
+            solution = factory(mode=mode, backend="onnxruntime", device="cpu")
+        self.detector = solution.det_model
+        self.pose = solution.pose_model
+        # RTMLib wrappers mutate preprocessing buffers. All call sites, including
+        # dev endpoints outside the capture queue, share this inference lock.
+        self.lock = threading.RLock()
+
+
+_models_lock = threading.Lock()
+_models_key = None
+_models = None
+
+
+def _get_models(factory, mode):
+    global _models, _models_key
+    if os.getenv("RIDERLENS_REUSE_POSE_MODELS", "1") == "0":
+        return _ModelPair(factory, mode)
+    # One cache entry, not a growing collection of model modes. An existing
+    # request retains its pair if configuration changes during development.
+    key = (factory, mode)
+    with _models_lock:
+        if _models is None or _models_key != key:
+            pair = _ModelPair(factory, mode)
+            _models, _models_key = pair, key
+        return _models
 
 
 @dataclass
@@ -28,6 +60,8 @@ class Landmark:
     y: float
     z: float = 0.0
     visibility: float = 0.0
+    # Research exports must distinguish a new estimate from display stabilization.
+    source: str = "detected"
 
 
 # MediaPipe slot <- halpe26 keypoint. Slots without a source stay at
@@ -70,6 +104,33 @@ MP_DERIVED = {1: 2, 3: 2, 4: 5, 6: 5, 9: 0, 10: 0, 17: 15, 19: 15, 21: 15, 18: 1
 HOLD_DECAY = 0.7
 TELEPORT_FLOOR = 0.06  # normalized units: generous for real rider motion
 MIN_TRACK_IOU = 0.1
+REACQUIRE_AFTER_MISSES = 5
+
+
+def _nearby_after_gap(previous, candidate, frame_width):
+    """Allow lateral travel behind an obstacle, but not a jump across the frame."""
+    x0, y0, x1, y1 = previous
+    a, b, c, d = candidate
+    height = y1 - y0
+    return (
+        0 < height and 0.5 * height <= d - b <= 2 * height
+        and abs((a + c - x0 - x1) / 2) <= min(0.35 * frame_width, 2 * (x1 - x0))
+        and abs((b + d - y0 - y1) / 2) <= height
+    )
+
+
+def _jersey_color(frame, points, scores):
+    """Small central torso sample from confident Halpe shoulders and hips."""
+    torso = [5, 6, 11, 12]
+    if not (scores[torso] >= 0.5).all():
+        return None
+    joints = points[torso]
+    x, y = joints.mean(axis=0).astype(int)
+    if not (0 <= x < frame.shape[1] and 0 <= y < frame.shape[0]):
+        return None
+    radius = max(2, int(abs(joints[:2, 1].mean() - joints[2:, 1].mean()) * 0.2))
+    sample = frame[max(0, y - radius):y + radius + 1, max(0, x - radius):x + radius + 1]
+    return sample.mean(axis=(0, 1))
 
 
 def box_iou(first, second) -> float:
@@ -85,7 +146,7 @@ def box_iou(first, second) -> float:
 def fade_landmarks(previous: list[Landmark]) -> list[Landmark]:
     """A briefly-missed detection re-emits the last pose at decayed
     visibility; two misses in a row fall below drawing thresholds."""
-    return [Landmark(lm.x, lm.y, lm.z, lm.visibility * HOLD_DECAY) for lm in previous]
+    return [Landmark(lm.x, lm.y, lm.z, lm.visibility * HOLD_DECAY, "held") for lm in previous]
 
 
 def suppress_teleports(previous: list[Landmark], current: list[Landmark]) -> list[Landmark]:
@@ -109,7 +170,7 @@ def suppress_teleports(previous: list[Landmark], current: list[Landmark]) -> lis
     for index, distance in per_joint.items():
         if distance > allowed:
             held = previous[index]
-            adjusted[index] = Landmark(held.x, held.y, held.z, held.visibility * 0.5)
+            adjusted[index] = Landmark(held.x, held.y, held.z, held.visibility * 0.5, "held")
     return adjusted
 
 
@@ -152,13 +213,10 @@ class RTMPoseEngine:
     ):
         from rtmlib import BodyWithFeet
 
-        solution = BodyWithFeet(
-            mode=mode or os.getenv("RTMPOSE_MODE", "balanced"),
-            backend="onnxruntime",
-            device="cpu",
-        )
-        self._det = solution.det_model
-        self._pose = solution.pose_model
+        with stage("model_acquire"):
+            self._models = _get_models(BodyWithFeet, mode or os.getenv("RTMPOSE_MODE", "balanced"))
+        self._det = self._models.detector
+        self._pose = self._models.pose
         self._det_stride = max(1, det_stride)
         self._min_score = min_score
         self._frame_index = 0
@@ -166,11 +224,21 @@ class RTMPoseEngine:
         # Preserve identity through missed poses; clearing the crop must not
         # silently bootstrap a different person on the next detector pass.
         self._identity_box: list[float] | None = None
+        self._jersey = None
+        self._candidate_box = None
         self._hold_frames = max(0, hold_frames)
         self._last_landmarks: list[Landmark] | None = None
         self._missed_frames = 0
 
     def process(self, frame_bgr) -> list[Landmark] | None:
+        with stage("inference_wait"):
+            self._models.lock.acquire()
+        try:
+            return self._process_frame(frame_bgr)
+        finally:
+            self._models.lock.release()
+
+    def _process_frame(self, frame_bgr) -> list[Landmark] | None:
         import numpy as np
 
         height, width = frame_bgr.shape[:2]
@@ -178,8 +246,11 @@ class RTMPoseEngine:
         self._frame_index += 1
 
         boxes = None
+        candidate, self._candidate_box = self._candidate_box, None
+        reacquiring = False
         if run_detector:
-            detected = self._det(frame_bgr)
+            with stage("person_detection"):
+                detected = self._det(frame_bgr)
             if detected is not None and len(detected) > 0:
                 if self._identity_box is None:
                     boxes = detected
@@ -188,12 +259,20 @@ class RTMPoseEngine:
                     nearest = int(np.argmax(overlaps))
                     if overlaps[nearest] >= MIN_TRACK_IOU:
                         boxes = np.asarray([detected[nearest]])
+                    elif (
+                        self._missed_frames >= REACQUIRE_AFTER_MISSES
+                        and self._jersey is not None and len(detected) == 1
+                        and _nearby_after_gap(self._identity_box, detected[0], width)
+                    ):
+                        boxes = detected
+                        reacquiring = True
         if boxes is None:
             if self._tracked_box is None:
                 return self._miss()
             boxes = np.asarray([self._tracked_box])
 
-        keypoints, scores = self._pose(frame_bgr, bboxes=boxes)
+        with stage("pose_inference"):
+            keypoints, scores = self._pose(frame_bgr, bboxes=boxes)
         if len(scores) == 0:
             self._tracked_box = None
             return self._miss()
@@ -203,6 +282,18 @@ class RTMPoseEngine:
         if float(np.median(confidences)) < self._min_score:
             self._tracked_box = None
             return self._miss()
+
+        jersey = _jersey_color(frame_bgr, points, confidences)
+        if reacquiring:
+            # Keep the last known rider until two consecutive detections agree.
+            if (jersey is None or float(np.median(confidences)) < 0.5
+                    or np.max(np.abs(jersey - self._jersey)) > 60):
+                return self._miss()
+            if candidate is None or box_iou(candidate, boxes[0]) < 0.5:
+                self._candidate_box = list(boxes[0])
+                return self._miss()
+        if jersey is not None:
+            self._jersey = jersey
 
         confident = points[confidences > self._min_score]
         if len(confident) >= 4:
@@ -235,8 +326,8 @@ class RTMPoseEngine:
         return landmarks
 
     def _miss(self) -> list[Landmark] | None:
-        if self._last_landmarks is not None and self._missed_frames < self._hold_frames:
-            self._missed_frames += 1
+        self._missed_frames += 1
+        if self._last_landmarks is not None and self._missed_frames <= self._hold_frames:
             self._last_landmarks = fade_landmarks(self._last_landmarks)
             return self._last_landmarks
         self._last_landmarks = None

@@ -1,0 +1,771 @@
+{
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "cpu": "arm",
+  "logical_cpus": 12,
+  "window_seconds": 1.0,
+  "input_sha256": "f60b27620ce37037242aa6231236afa1445d47d8c9e775a13f70948faa3aa9fb",
+  "scope": "Local queued processing only; excludes upload, queue wait and response download",
+  "variants": [
+    {
+      "variant": "baseline",
+      "peak_process_rss_mib": 1203.765625,
+      "measurements": [
+        {
+          "run": 1,
+          "cold": true,
+          "seconds": 3.4062869159970433,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.0027410830080043525,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 2.874992787837982e-06,
+              "calls": 1
+            },
+            "normalize_full_source": {
+              "seconds": 1.0762349169817753,
+              "calls": 1
+            },
+            "model_load": {
+              "seconds": 0.0908063749957364,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 0.09082379200845025,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.01865770891890861,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 4.2082974687218666e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.7699522500042804,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 0.9932659569603857,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006820414855610579,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.0648058769875206,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.043457334977574646,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.03950058398186229,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.05599316701409407,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.011208959011128172,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.00339370800065808,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 3.4062869159970433,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "4da6330cb1c9c88b2f12e53bb3d46649fecc52a7e6b61f481832fa8e9fd5626a",
+          "filmstrip_sha256": "5f3d67a386d545e43c7c7924747d2b17fcc1572576a288331efcc0b3b619782c",
+          "selected_path_used": false
+        },
+        {
+          "run": 2,
+          "cold": false,
+          "seconds": 3.353866334015038,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.0028130830032750964,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 9.249983122572303e-06,
+              "calls": 1
+            },
+            "normalize_full_source": {
+              "seconds": 1.066395084024407,
+              "calls": 1
+            },
+            "model_load": {
+              "seconds": 0.03855620801914483,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 0.03857887498452328,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.020642541960114613,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 4.053892916999757e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.7836140860163141,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 1.031141418061452,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006752957997377962,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.06983379091252573,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.04480982999666594,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.039588832994922996,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.062115666980389506,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.012135625001974404,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.004159208008786663,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 3.353866334015038,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "4da6330cb1c9c88b2f12e53bb3d46649fecc52a7e6b61f481832fa8e9fd5626a",
+          "filmstrip_sha256": "5f3d67a386d545e43c7c7924747d2b17fcc1572576a288331efcc0b3b619782c",
+          "selected_path_used": false
+        },
+        {
+          "run": 3,
+          "cold": false,
+          "seconds": 3.380863667000085,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.002743332996033132,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 7.499998901039362e-06,
+              "calls": 1
+            },
+            "normalize_full_source": {
+              "seconds": 1.0790858750115149,
+              "calls": 1
+            },
+            "model_load": {
+              "seconds": 0.03916424998897128,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 0.03919654100900516,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.019059128040680662,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 3.85839375667274e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.7997707499889657,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 1.047867332905298,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006316502054687589,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.06362654297845438,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.04487708493252285,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.0378655000240542,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.059633458993630484,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.011206833005417138,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.003169083996908739,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 3.380863667000085,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "4da6330cb1c9c88b2f12e53bb3d46649fecc52a7e6b61f481832fa8e9fd5626a",
+          "filmstrip_sha256": "5f3d67a386d545e43c7c7924747d2b17fcc1572576a288331efcc0b3b619782c",
+          "selected_path_used": false
+        }
+      ]
+    },
+    {
+      "variant": "reuse",
+      "peak_process_rss_mib": 1076.109375,
+      "measurements": [
+        {
+          "run": 1,
+          "cold": true,
+          "seconds": 3.348309999972116,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.0020923750125803053,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 3.4170225262641907e-06,
+              "calls": 1
+            },
+            "normalize_full_source": {
+              "seconds": 1.0537733329983894,
+              "calls": 1
+            },
+            "model_load": {
+              "seconds": 0.038677832984831184,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 0.03870187501888722,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.019131498964270577,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 3.7582096410915256e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.8207022079732269,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 0.997815833077766,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006368834932800382,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.05852833602693863,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.04249787307344377,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.03930108298663981,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.05739558400819078,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.011624875012785196,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.0027529579820111394,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 3.348309999972116,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "4da6330cb1c9c88b2f12e53bb3d46649fecc52a7e6b61f481832fa8e9fd5626a",
+          "filmstrip_sha256": "5f3d67a386d545e43c7c7924747d2b17fcc1572576a288331efcc0b3b619782c",
+          "selected_path_used": false
+        },
+        {
+          "run": 2,
+          "cold": false,
+          "seconds": 3.2627483749820385,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.002152500004740432,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 9.167008101940155e-06,
+              "calls": 1
+            },
+            "normalize_full_source": {
+              "seconds": 1.0621291660063434,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 5.1875016652047634e-05,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.020279208925785497,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 3.616497269831598e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.8107522909413092,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 0.9827730849501677,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006200250063557178,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.05893137495149858,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.043758830055594444,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.0375501670059748,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.05987133298185654,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.01148920800187625,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.0027378750091884285,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 3.2627483749820385,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "4da6330cb1c9c88b2f12e53bb3d46649fecc52a7e6b61f481832fa8e9fd5626a",
+          "filmstrip_sha256": "5f3d67a386d545e43c7c7924747d2b17fcc1572576a288331efcc0b3b619782c",
+          "selected_path_used": false
+        },
+        {
+          "run": 3,
+          "cold": false,
+          "seconds": 3.2901996249856893,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.0020098339882679284,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 8.66700429469347e-06,
+              "calls": 1
+            },
+            "normalize_full_source": {
+              "seconds": 1.0617944590048864,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 1.6375008272007108e-05,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.018255085131386295,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 3.67059838026762e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.8410183769883588,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 0.970244955009548,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006311374861979857,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.074313541961601,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.04374637405271642,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.03926675001275726,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.06004416701034643,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.011711875005858019,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.002896833000704646,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 3.2901996249856893,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "4da6330cb1c9c88b2f12e53bb3d46649fecc52a7e6b61f481832fa8e9fd5626a",
+          "filmstrip_sha256": "5f3d67a386d545e43c7c7924747d2b17fcc1572576a288331efcc0b3b619782c",
+          "selected_path_used": false
+        }
+      ]
+    },
+    {
+      "variant": "selected",
+      "peak_process_rss_mib": 1015.96875,
+      "measurements": [
+        {
+          "run": 1,
+          "cold": true,
+          "seconds": 2.6431323750002775,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.002261541987536475,
+              "calls": 1
+            },
+            "source_probe": {
+              "seconds": 0.091184166027233,
+              "calls": 2
+            },
+            "normalize_selected_encode": {
+              "seconds": 0.318182415998308,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 0.41670625002007,
+              "calls": 1
+            },
+            "model_load": {
+              "seconds": 0.03932220899150707,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 0.039347416983218864,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.017256211955100298,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 3.750008181668818e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.8147717080137227,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 0.9718496231071185,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006438208889449015,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.06483445901540108,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.04327537398785353,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.039080791000742465,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.04774687500321306,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.009797832986805588,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.0031699580140411854,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 2.6431323750002775,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "ac5a03872b663f33574d8d7ca9a86b2db0b0ec1b255a105f1ddc249a2b030bb8",
+          "filmstrip_sha256": "63b8c19e30c0ddf0c7c30f7ef5bcf969bae1a64425c150c08cf3d1371a558c47",
+          "selected_path_used": true
+        },
+        {
+          "run": 2,
+          "cold": false,
+          "seconds": 2.5817862909752876,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.0030171250109560788,
+              "calls": 1
+            },
+            "source_probe": {
+              "seconds": 0.10249837496667169,
+              "calls": 2
+            },
+            "normalize_selected_encode": {
+              "seconds": 0.3249352909915615,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 0.4346135839878116,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 3.195801400579512e-05,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.018547330022556707,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 5.1081093261018395e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.8174987079983111,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 0.9630917909962591,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006612959259655327,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.06082170398440212,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.04358804089133628,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.038892999989911914,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.04935045901220292,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.0110811670019757,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.0040027080103755,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 2.5817862909752876,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "ac5a03872b663f33574d8d7ca9a86b2db0b0ec1b255a105f1ddc249a2b030bb8",
+          "filmstrip_sha256": "63b8c19e30c0ddf0c7c30f7ef5bcf969bae1a64425c150c08cf3d1371a558c47",
+          "selected_path_used": true
+        },
+        {
+          "run": 3,
+          "cold": false,
+          "seconds": 2.6163011669996195,
+          "stages": {
+            "source_copy": {
+              "seconds": 0.002596583013655618,
+              "calls": 1
+            },
+            "source_probe": {
+              "seconds": 0.10569104200112633,
+              "calls": 2
+            },
+            "normalize_selected_encode": {
+              "seconds": 0.3282476250024047,
+              "calls": 1
+            },
+            "prepare_selected_window": {
+              "seconds": 0.44096120801987126,
+              "calls": 1
+            },
+            "model_acquire": {
+              "seconds": 1.6584002878516912e-05,
+              "calls": 1
+            },
+            "frame_decode": {
+              "seconds": 0.01767208887031302,
+              "calls": 31
+            },
+            "inference_wait": {
+              "seconds": 5.153898382559419e-05,
+              "calls": 30
+            },
+            "person_detection": {
+              "seconds": 0.8378994599625003,
+              "calls": 6
+            },
+            "pose_inference": {
+              "seconds": 0.9723493319470435,
+              "calls": 30
+            },
+            "skeleton_draw": {
+              "seconds": 0.006242416042368859,
+              "calls": 60
+            },
+            "overlay_write": {
+              "seconds": 0.06086795695591718,
+              "calls": 30
+            },
+            "filmstrip_encode": {
+              "seconds": 0.04493945903959684,
+              "calls": 30
+            },
+            "overlay_finalize": {
+              "seconds": 0.03958187499665655,
+              "calls": 1
+            },
+            "clean_clip": {
+              "seconds": 0.049882124993018806,
+              "calls": 1
+            },
+            "result_serialize": {
+              "seconds": 0.010205375001532957,
+              "calls": 1
+            },
+            "result_persist": {
+              "seconds": 0.0034999170165974647,
+              "calls": 1
+            },
+            "total": {
+              "seconds": 2.6163011669996195,
+              "calls": 1
+            }
+          },
+          "frames": 30,
+          "window": {
+            "start": 4.4,
+            "end": 5.4
+          },
+          "series_sha256": "ac5a03872b663f33574d8d7ca9a86b2db0b0ec1b255a105f1ddc249a2b030bb8",
+          "filmstrip_sha256": "63b8c19e30c0ddf0c7c30f7ef5bcf969bae1a64425c150c08cf3d1371a558c47",
+          "selected_path_used": true
+        }
+      ]
+    }
+  ]
+}

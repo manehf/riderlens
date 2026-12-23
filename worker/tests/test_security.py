@@ -30,7 +30,18 @@ def test_client_key_accepts_the_shipped_key(monkeypatch):
 
 def test_health_stays_open(monkeypatch):
     monkeypatch.setenv("RIDERLENS_CLIENT_KEY", "trail-secret")
-    assert client.get("/health").status_code == 200
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "captureJobsEnabled": main.CAPTURE_QUEUE is not None}
+
+
+def test_public_documentation_disabled_without_disabling_api(monkeypatch):
+    for path in ("/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect"):
+        assert client.get(path).status_code == 404
+    monkeypatch.delenv("RIDERLENS_CLIENT_KEY", raising=False)
+    # The real endpoint is still registered and validates its normal input.
+    assert client.post("/capture/analyze").status_code == 422
+    assert main.worker_diagnostics()["service"] == "riderlens-worker"
 
 
 def test_rate_limit_returns_429_with_retry_after(monkeypatch):

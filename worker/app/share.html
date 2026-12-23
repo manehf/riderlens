@@ -22,6 +22,7 @@
 
   <link rel="icon" href="https://riderlens.app/assets/favicon-96x96.png" type="image/png" sizes="96x96" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="/share-assets/technical-v1.css" />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet" />
 
   <style>
@@ -92,7 +93,12 @@
 
     <h1>{{HEADLINE}}</h1>
 
-    <div class="player">
+    <nav class="view-tabs" aria-label="Shared clip view">
+      <button id="watchTab" type="button" aria-pressed="true">Watch video</button>
+      <button id="technicalTab" type="button" aria-pressed="false">Motion lab <span>Technical view</span></button>
+    </nav>
+
+    <div class="player" id="simplePlayer">
       <video id="clip" src="{{CLIP_URL}}" poster="{{POSTER_URL}}" controls playsinline loop preload="metadata"></video>
       <div class="meta">{{CHIPS}}</div>
       <div class="controls">
@@ -105,6 +111,7 @@
         <a class="download-link" href="{{DOWNLOAD_URL}}">Download video</a>
       </div>
     </div>
+    {{TECHNICAL_PANEL}}
   </div>
 
   <div class="band">
@@ -147,5 +154,6 @@
       document.getElementById("slowBtn").textContent = slowed ? "¼ speed" : "1× speed";
     }
   </script>
+  <script src="/share-assets/technical-v1.js" defer></script>
 </body>
 </html>

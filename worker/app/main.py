@@ -43,6 +43,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from .pose_engine import create_pose_engine
+from .motion import analyze_motion, public_motion_data
+from .motion_jobs import MotionJobs
+from .performance import capture_profile, profiled, stage, timed
 from .share_manifest import (
     ShareAssetsV1,
     ShareControlV1,
@@ -105,12 +108,16 @@ async def lifespan(application: FastAPI):
             CAPTURE_QUEUE = None
 
 
-app = FastAPI(title="RiderLens Analysis Worker", version="0.3.0", lifespan=lifespan)
+app = FastAPI(
+    title="RiderLens", version="0.3.0", lifespan=lifespan,
+    openapi_url=None, docs_url=None, redoc_url=None,
+)
 logger = logging.getLogger("uvicorn.error")
 CAPTURE_JOB_LOCK = threading.Lock()
 CAPTURE_WAIT_LOCK = threading.Lock()
 CAPTURE_SUBMIT_LOCK = threading.Lock()
 CAPTURE_QUEUE = None
+MOTION_JOBS = MotionJobs()
 
 # --- Abuse containment -------------------------------------------------------
 # The processing endpoints spend real money (Claude) and real CPU. Until
@@ -297,6 +304,13 @@ def get_supabase():
 
 @app.get("/health")
 def health():
+    # Released mobile clients use this capability to select the background-job
+    # upload flow. Removing it would silently change their behavior.
+    return {"ok": True, "captureJobsEnabled": CAPTURE_QUEUE is not None}
+
+
+def worker_diagnostics():
+    """Private diagnostics, callable through the operator console only."""
     return {
         "ok": True,
         "service": "riderlens-worker",
@@ -755,6 +769,7 @@ SKELETON_COLOR = (46, 255, 182)  # electric green, BGR
 SKELETON_OUTLINE = (19, 22, 17)
 
 
+@timed("skeleton_draw")
 def draw_skeleton(frame, landmarks, visibility_threshold: float = 0.5) -> None:
     """Burn the full-body pose skeleton into a frame (in place)."""
     height, width = frame.shape[:2]
@@ -799,6 +814,16 @@ def draw_watermark(frame) -> None:
     cv2.putText(frame, WATERMARK_TEXT, (x, y), cv2.FONT_HERSHEY_SIMPLEX, scale, WATERMARK_COLOR, thickness, cv2.LINE_AA)
 
 
+# Limit only the delivered videos. Keep the full-quality normalized frames for
+# pose inference, and retain the original timing and dimensions for playback.
+RESULT_VIDEO_MAXRATE = 6_000_000  # bits/s per video
+RESULT_VIDEO_OPTIONS = [
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+    "-maxrate", str(RESULT_VIDEO_MAXRATE), "-bufsize", str(RESULT_VIDEO_MAXRATE),
+    "-pix_fmt", "yuv420p",
+]
+
+
 class OverlayClipWriter:
     """Streams skeleton-burned frames to ffmpeg (libx264, phone-friendly);
     cv2 mp4v fallback when ffmpeg is missing. finalize() returns the mp4 bytes
@@ -812,6 +837,7 @@ class OverlayClipWriter:
         self.size: tuple[int, int] | None = None
         self.failed = False
 
+    @timed("overlay_write")
     def add(self, frame) -> None:
         if self.failed:
             return
@@ -830,8 +856,7 @@ class OverlayClipWriter:
                             "-f", "rawvideo", "-pix_fmt", "bgr24",
                             "-s", f"{width}x{height}", "-r", f"{self.fps:.3f}",
                             "-i", "-",
-                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                            "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                            *RESULT_VIDEO_OPTIONS, "-movflags", "+faststart",
                             self.output_path,
                         ],
                         stdin=subprocess.PIPE,
@@ -850,6 +875,7 @@ class OverlayClipWriter:
         except Exception:
             self.failed = True
 
+    @timed("overlay_finalize")
     def finalize(self) -> bytes | None:
         try:
             if self.process is not None:
@@ -901,7 +927,7 @@ def filmstrip_encode_settings(
 ) -> tuple[int, int]:
     """Keep every frame while bounding the response a phone must parse.
 
-    The record also carries two base64 videos, so a filmstrip much above 12 MB
+    The record also carries two base64 videos, so a filmstrip much above 10 MB
     can turn an ordinary 8-second clip into a large JSON document. These
     tiers retain source-frame density and spend resolution on shorter clips,
     where fewer images share the same mobile payload budget.
@@ -926,9 +952,10 @@ def filmstrip_encode_settings(
     return min(frame_width, target_width), quality
 
 
-FILMSTRIP_MAX_CHARACTERS = 12 * 1024 * 1024
+FILMSTRIP_MAX_CHARACTERS = 10 * 1024 * 1024
 
 
+@timed("filmstrip_encode")
 def encode_filmstrip_frame(frame, quality: int, max_characters: int) -> str | None:
     """Bound actual base64 size, not just dimensions; foliage compresses poorly."""
     original = frame
@@ -954,7 +981,8 @@ def sample_window_frames(capture, start: float, end: float, source_fps: float, o
 
     def read_frame():
         nonlocal last_timestamp
-        ok, frame = capture.read()
+        with stage("frame_decode"):
+            ok, frame = capture.read()
         if not ok:
             return None
         frame_index = max(0, capture.get(cv2.CAP_PROP_POS_FRAMES) - 1)
@@ -1004,6 +1032,7 @@ def measure_window(
     filmstrip_width: int | None = None,
     render_overlay: bool = False,
     include_air_frames: bool = True,
+    time_offset: float = 0.0,
 ) -> tuple[list[dict], list[dict], list[dict], bytes | None]:
     """Dense per-frame measurement between the anchored window bounds.
 
@@ -1046,7 +1075,7 @@ def measure_window(
         ):
             height, width = frame.shape[:2]
             entry: dict = {
-                "t": round(time_seconds, 3),
+                "t": round(time_seconds + time_offset, 3),
                 "kneeAngle": None,
                 "torsoAngle": None,
                 "hipHeight": None,
@@ -1109,7 +1138,7 @@ def measure_window(
                     )
                     air_image = encode_frame_jpeg(air_small)
                     if air_image:
-                        air_frames.append({"t": round(time_seconds, 2), "image": air_image})
+                        air_frames.append({"t": round(time_seconds + time_offset, 2), "image": air_image})
                 air_frame_cursor += 1
             target_width, strip_quality = filmstrip_encode_settings(
                 count,
@@ -1130,7 +1159,7 @@ def measure_window(
                 draw_skeleton(small, pose_landmarks)
             image = encode_filmstrip_frame(small, quality=strip_quality, max_characters=frame_budget)
             if image:
-                filmstrip.append({"t": round(time_seconds, 2), "image": image})
+                filmstrip.append({"t": round(time_seconds + time_offset, 2), "image": image})
             series.append(entry)
 
         # The playback asset ends with the analysis, with no promotional frames.
@@ -1230,7 +1259,7 @@ def dev_find_key_frames_upload(
 
 def run_keyframe_search(video_path: str, trim_start_seconds: float, trim_end_seconds: float | None, label: str):
     if cv2 is None or mp is None or np is None:
-        raise HTTPException(status_code=503, detail="Install worker dependencies: mediapipe, opencv-python-headless, numpy.")
+        raise HTTPException(status_code=503, detail="Video analysis is temporarily unavailable. Please try again later.")
 
     from .ai_review import AIReviewError, find_key_frames_ai
 
@@ -1450,7 +1479,7 @@ def analyze_regular_jump_file(
     include_frames: bool = False,
 ) -> AnalyzeResponse:
     if cv2 is None or mp is None or np is None:
-        raise HTTPException(status_code=503, detail="Install worker dependencies: mediapipe, opencv-python-headless, numpy.")
+        raise HTTPException(status_code=503, detail="Video analysis is temporarily unavailable. Please try again later.")
 
     if crop_preset != "full_side_view":
         # MVP behavior: keep the uploaded pixels intact. The app still records the preset for later.
@@ -1460,7 +1489,7 @@ def analyze_regular_jump_file(
     if not pose_frames:
         raise HTTPException(
             status_code=422,
-            detail="MediaPipe could not detect a rider pose in this clip. Use a bright side-view clip with the rider fully visible.",
+            detail="Could not detect a rider pose in this clip. Use a bright side-view clip with the rider fully visible.",
         )
 
     end_seconds = trim_end_seconds if trim_end_seconds is not None else duration_seconds
@@ -1688,7 +1717,7 @@ def build_report(metrics: list[Metric]) -> Report:
     landing = next((metric for metric in metrics if metric.phase == "landing"), metrics[-1])
     min_confidence = min(metric.confidence for metric in metrics)
     improvements = [
-        "Use the MediaPipe body landmarks as the first read, then manually refine tire centers and floor line when needed.",
+        "Use the detected body landmarks as the first read, then manually refine tire centers and floor line when needed.",
         "Compare takeoff torso and knee bend against the good-jump references before changing technique.",
     ]
 
@@ -1701,12 +1730,12 @@ def build_report(metrics: list[Metric]) -> Report:
 
     return Report(
         summary=(
-            "MediaPipe detected the rider body across the jump. Treat this MVP as body-position feedback; refine bike and floor lines manually when they look off."
+            "The rider body was detected across the jump. Treat this MVP as body-position feedback; refine bike and floor lines manually when they look off."
             if min_confidence >= 0.55
-            else "MediaPipe found the rider, but confidence is limited. Use this as a rough read and calibrate the key frame manually."
+            else "The rider was detected, but confidence is limited. Use this as a rough read and calibrate the key frame manually."
         ),
         strengths=[
-            "The rider is visible enough for MediaPipe body-landmark analysis.",
+            "The rider is visible enough for body-landmark analysis.",
             "The clip now has measured takeoff, air, and landing body angles.",
         ],
         improvements=improvements,
@@ -2103,6 +2132,7 @@ def _load_capture_result(request_id: str) -> str | None:
         return None
 
 
+@timed("result_persist")
 def _save_capture_result(request_id: str, payload: str) -> None:
     path = _capture_result_path(request_id)
     CAPTURE_RESULT_DIR.mkdir(parents=True, exist_ok=True)
@@ -2148,6 +2178,7 @@ NORMALIZE_MAX_EDGE = 1920  # cap the longest side, so portrait keeps 1080x1920
 NORMALIZE_PIXEL_BUDGET = 1920 * 1088  # anything bigger than ~1080p gets scaled
 
 
+@timed("normalize_full_source")
 def _normalize_upload(path: FilePath) -> None:
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():
@@ -2192,6 +2223,88 @@ def _normalize_upload(path: FilePath) -> None:
         normalized.unlink(missing_ok=True)
 
 
+@timed("prepare_selected_window")
+def _prepare_capture_window(
+    path: FilePath, work_dir: str, start_seconds: float, end_seconds: float,
+    rotate_degrees: int = 0, events_json: str | None = None,
+) -> tuple[FilePath, float, float, float] | None:
+    """Opt-in bounded preprocessing for metadata-CFR sources. The admitted
+    source/digest never changes. Ambiguous timing or failed export falls back to
+    the existing whole-source path. Preserve the original response timebase.
+
+    Enable only after comparing representative phone footage. Metadata alone
+    cannot prove that a file contains perfectly constant-rate timestamps.
+    """
+    if os.getenv("RIDERLENS_WINDOW_NORMALIZATION", "0") != "1":
+        return None
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        return None
+    output = FilePath(work_dir) / "selected-window.mp4"
+    try:
+        with stage("source_probe"):
+            probe = subprocess.run([
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=avg_frame_rate,r_frame_rate,start_time,duration,width,height",
+                "-of", "json", str(path),
+            ], capture_output=True, text=True, check=True, timeout=20)
+        from fractions import Fraction
+        stream = json.loads(probe.stdout)["streams"][0]
+        rate = Fraction(stream["avg_frame_rate"])
+        if rate != Fraction(stream["r_frame_rate"]) or rate <= 0 or float(rate) > 240:
+            return None
+        source_start = float(stream["start_time"])
+        if not math.isfinite(source_start) or abs(source_start) > 0.001:
+            return None
+        duration = float(stream["duration"])
+        if not all(math.isfinite(value) for value in (duration, start_seconds, end_seconds)):
+            return None
+        start = max(0.0, min(start_seconds, duration))
+        end = max(start + 0.3, min(end_seconds, duration))
+        if start >= duration or end - start > CAPTURE_MAX_WINDOW_SECONDS + 1e-6:
+            return None
+        # Keep context around both boundaries for nearest-frame sampling and
+        # audio/codec rounding. Align the seek to the source frame clock.
+        offset = float(max(0, math.floor((start - 0.5) * rate)) / rate)
+        stop = min(duration, end + 0.5)
+        if offset == 0 and stop >= duration and not rotate_degrees:
+            return None  # No source work is saved.
+        too_big = int(stream["width"]) * int(stream["height"]) > NORMALIZE_PIXEL_BUDGET
+        scale = (
+            f"scale='min({NORMALIZE_MAX_EDGE},iw)':'min({NORMALIZE_MAX_EDGE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+            if too_big else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+        )
+        filters = scale + ("," + ROTATE_FILTERS[rotate_degrees] if rotate_degrees else "")
+        with stage("normalize_selected_encode"):
+            subprocess.run([
+                "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{offset:.9f}",
+                "-i", str(path), "-t", f"{stop - offset:.9f}",
+                "-vf", filters, "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                "-map_metadata", "-1", "-metadata:s:v:0", "rotate=0",
+                "-movflags", "+faststart", str(output),
+            ], capture_output=True, check=True, timeout=240)
+        # Check that export covers the requested interval before adopting it.
+        if not output.exists() or output.stat().st_size == 0:
+            raise ValueError("Empty selected-window export")
+        exported_duration = video_duration_seconds(str(output))
+        if not math.isfinite(exported_duration) or exported_duration <= 0 or exported_duration + 1e-6 < end - offset:
+            raise ValueError("Incomplete selected-window export")
+        with stage("source_probe"):
+            exported_probe = subprocess.run([
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=avg_frame_rate,start_time", "-of", "json", str(output),
+            ], capture_output=True, text=True, check=True, timeout=20)
+        exported_stream = json.loads(exported_probe.stdout)["streams"][0]
+        exported_start = float(exported_stream["start_time"])
+        if Fraction(exported_stream["avg_frame_rate"]) != rate or not math.isfinite(exported_start) or abs(exported_start) > 0.001:
+            raise ValueError("Selected-window export changed the frame clock")
+        return output, offset, start, end
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError, ZeroDivisionError, HTTPException):
+        output.unlink(missing_ok=True)
+        logger.warning("Selected-window preparation fell back to full-source normalization")
+        return None
+
+
 def _save_capture_upload(video: UploadFile) -> str:
     CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
     _cleanup_captures()
@@ -2225,6 +2338,7 @@ def _save_capture_upload(video: UploadFile) -> str:
 ROTATE_FILTERS = {90: "transpose=1", 180: "hflip,vflip", 270: "transpose=2"}
 
 
+@timed("rotate_source")
 def _rotated_source(video_path: str, degrees: int) -> str:
     """Clockwise-rotated sibling copy for this record run. The stored upload stays
     pristine so retries carrying the same rotation are idempotent, and the copy
@@ -2274,28 +2388,29 @@ def video_duration_seconds(video_path: str) -> float:
     return frame_count / fps if frame_count > 0 else 0.0
 
 
+@timed("clean_clip")
 def crop_clip(video_path: str, start_seconds: float, end_seconds: float) -> bytes:
-    """The trimmed moment clip. FFmpeg stream copy (fast, keyframe-aligned — margins
-    absorb the imprecision); cv2 re-encode fallback (no audio) when ffmpeg is missing."""
+    """Keep small stream copies intact. Re-encode oversized selections only."""
     with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
         output_path = tmp.name
     try:
         if shutil.which("ffmpeg"):
+            source = [
+                "ffmpeg", "-y", "-ss", f"{max(0.0, start_seconds):.3f}",
+                "-to", f"{end_seconds:.3f}", "-i", video_path,
+            ]
+            output = ["-movflags", "+faststart", output_path]
+            result = subprocess.run([*source, "-c", "copy", *output], capture_output=True, timeout=120)
+            # Stream copy can also carry hidden frames from the preceding keyframe.
+            budget = (end_seconds - start_seconds + 1) * RESULT_VIDEO_MAXRATE / 8
+            if result.returncode == 0 and 0 < os.path.getsize(output_path) <= budget:
+                return FilePath(output_path).read_bytes()
             result = subprocess.run(
-                [
-                    "ffmpeg", "-y",
-                    "-ss", f"{max(0.0, start_seconds):.3f}",
-                    "-to", f"{end_seconds:.3f}",
-                    "-i", video_path,
-                    "-c", "copy", "-movflags", "+faststart",
-                    output_path,
-                ],
-                capture_output=True,
-                timeout=120,
+                [*source, *RESULT_VIDEO_OPTIONS, "-c:a", "aac", "-b:a", "96k", *output],
+                capture_output=True, timeout=120,
             )
             if result.returncode == 0 and os.path.getsize(output_path) > 0:
-                with open(output_path, "rb") as clip:
-                    return clip.read()
+                return FilePath(output_path).read_bytes()
 
         capture = cv2.VideoCapture(video_path)
         if not capture.isOpened():
@@ -2334,7 +2449,7 @@ def capture_analyze(
     if not video.content_type or not video.content_type.startswith("video/"):
         raise HTTPException(status_code=415, detail="Upload a video file.")
     if cv2 is None or mp is None or np is None:
-        raise HTTPException(status_code=503, detail="Install worker dependencies: mediapipe, opencv-python-headless, numpy.")
+        raise HTTPException(status_code=503, detail="Video analysis is temporarily unavailable. Please try again later.")
 
     upload_id = _save_capture_upload(video)
     video_path = str(_capture_path(upload_id))
@@ -2522,6 +2637,7 @@ def submit_capture_job(
         CAPTURE_SUBMIT_LOCK.release()
 
 
+@profiled
 def _run_capture_job(job):
     from .capture_jobs import JobProcessingError
 
@@ -2534,7 +2650,17 @@ def _run_capture_job(job):
         with tempfile.TemporaryDirectory(prefix="job-", dir=CAPTURE_DIR) as work_dir:
             source = FilePath(job.upload_path)
             working = FilePath(work_dir) / f"source{source.suffix}"
-            shutil.copyfile(source, working)
+            with stage("source_copy"):
+                shutil.copyfile(source, working)
+            prepared = _prepare_capture_window(working, work_dir, **job.parameters)
+            if prepared is not None:
+                selected, offset, start, end = prepared
+                _process_capture_source(
+                    str(selected), start - offset, end - offset,
+                    job.parameters.get("events_json"), 0, job.request_id,
+                    time_offset=offset,
+                )
+                return
             _normalize_upload(working)
             normalized = working.with_suffix(".mp4")
             if normalized.exists():
@@ -2562,7 +2688,7 @@ def capture_record(
         if cached is not None:
             return cached
     if cv2 is None or mp is None or np is None:
-        raise HTTPException(status_code=503, detail="Install worker dependencies: mediapipe, opencv-python-headless, numpy.")
+        raise HTTPException(status_code=503, detail="Video analysis is temporarily unavailable. Please try again later.")
     if upload_id is None and video is None:
         raise HTTPException(status_code=422, detail="Provide upload_id or a video file.")
     if video is not None and (not video.content_type or not video.content_type.startswith("video/")):
@@ -2570,15 +2696,17 @@ def capture_record(
     if rotate_degrees not in (0, *ROTATE_FILTERS):
         raise HTTPException(status_code=422, detail="rotate_degrees must be 0, 90, 180, or 270.")
 
-    if upload_id is not None:
-        video_path = str(_capture_path(upload_id))
-    else:
-        video_path = str(_capture_path(_save_capture_upload(video)))
-    return _process_capture_source(
-        video_path, start_seconds, end_seconds, events_json, rotate_degrees, request_id
-    )
+    with capture_profile():
+        if upload_id is not None:
+            video_path = str(_capture_path(upload_id))
+        else:
+            video_path = str(_capture_path(_save_capture_upload(video)))
+        return _process_capture_source(
+            video_path, start_seconds, end_seconds, events_json, rotate_degrees, request_id
+        )
 
 
+@profiled
 def _process_capture_source(
     video_path: str,
     start_seconds: float,
@@ -2586,6 +2714,7 @@ def _process_capture_source(
     events_json: str | None,
     rotate_degrees: int,
     request_id: str | None,
+    time_offset: float = 0.0,
 ):
     if rotate_degrees:
         video_path = _rotated_source(video_path, rotate_degrees)
@@ -2625,6 +2754,7 @@ def _process_capture_source(
             include_bike=False,
             render_overlay=True,
             include_air_frames=False,
+            **({"time_offset": time_offset} if time_offset else {}),
         )
         clip_bytes = crop_clip(video_path, start, end)
     except Exception:
@@ -2645,7 +2775,7 @@ def _process_capture_source(
         "skeletonClip": (
             "data:video/mp4;base64," + base64.b64encode(overlay_clip).decode("ascii") if overlay_clip else None
         ),
-        "window": {"start": round(start, 2), "end": round(end, 2)},
+        "window": {"start": round(start + time_offset, 2), "end": round(end + time_offset, 2)},
         "series": series,
         "filmstrip": filmstrip,
         "events": events,
@@ -2666,7 +2796,8 @@ def _process_capture_source(
         current_rss_mb(),
     )
     if request_id is not None:
-        serialized = json.dumps(response_payload, separators=(",", ":"))
+        with stage("result_serialize"):
+            serialized = json.dumps(response_payload, separators=(",", ":"))
         _save_capture_result(request_id, serialized)
         return Response(
             content=serialized,
@@ -2989,6 +3120,102 @@ def _load_share_meta(share_id: str) -> tuple[object, dict]:
     return bucket, meta
 
 
+MOTION_ASSET = "motion-v1.json"
+
+
+def _load_share_motion(bucket, share_id: str):
+    try:
+        raw = bucket.download(f"{share_id}/{MOTION_ASSET}")
+    except Exception as error:
+        # A cache miss is different from an outage: never launch more inference
+        # because storage credentials or the network temporarily stopped working.
+        if isinstance(error, (KeyError, FileNotFoundError)) or any(
+            text in str(error).lower() for text in ("not found", "not_found", "nosuchkey", "404")
+        ):
+            return None
+        raise HTTPException(status_code=503, detail="Technical data storage is temporarily unavailable.") from error
+    try:
+        data = json.loads(raw)
+        if data.get("schemaVersion") != 1 or not isinstance(data.get("frames"), list):
+            raise ValueError("Invalid motion data")
+        return public_motion_data(data)
+    except (ValueError, AttributeError) as error:
+        raise HTTPException(status_code=503, detail="Technical data could not be read.") from error
+
+
+def _generate_share_motion(share_id: str, progress):
+    # Wait outside the HTTP request and yield to mobile requests already waiting.
+    deadline = time.monotonic() + 180
+    acquired = False
+    while time.monotonic() < deadline:
+        if not CAPTURE_WAIT_LOCK.locked() and CAPTURE_JOB_LOCK.acquire(blocking=False):
+            acquired = True
+            break
+        time.sleep(0.25)
+    if not acquired:
+        raise ValueError("The analysis server is busy. Please try again shortly.")
+    try:
+        bucket, meta = _load_share_meta(share_id)
+        if _load_share_motion(bucket, share_id) is not None:
+            return
+        progress(1)
+        name = _share_asset_name(meta, "clean", "clip.mp4")
+        video = bucket.download(f"{share_id}/{name}")
+        if len(video) > 128 * 1024 * 1024:
+            raise ValueError("This shared video is too large for technical analysis.")
+        with tempfile.TemporaryDirectory(prefix="riderlens-motion-") as temporary:
+            path = FilePath(temporary) / "clip.mp4"
+            path.write_bytes(video)
+            del video
+            # Legacy app uploads preferentially contain a burned-in skeleton.
+            source_kind = "clean_video" if name == "clean.mp4" else "shared_video_may_contain_overlay"
+            result = public_motion_data(analyze_motion(str(path), create_pose_engine, source_kind, progress))
+        # Do not recreate a removed share after inference.
+        _load_share_meta(share_id)
+        bucket.upload(f"{share_id}/{MOTION_ASSET}", json.dumps(result, allow_nan=False, separators=(",", ":")).encode(), {
+            "content-type": "application/json", "upsert": "true", "cache-control": "60",
+        })
+    finally:
+        CAPTURE_JOB_LOCK.release()
+
+
+@app.get("/s/{share_id}/technical")
+def share_technical_status(share_id: str):
+    bucket, _ = _load_share_meta(share_id)
+    status = MOTION_JOBS.status(share_id)
+    if status and status["status"] in ("queued", "processing", "failed"):
+        return Response(json.dumps(status), media_type="application/json", headers={"Cache-Control": "no-store"})
+    result = _load_share_motion(bucket, share_id)
+    payload = {"status": "ready", "data": result} if result is not None else {"status": "available"}
+    return Response(json.dumps(payload), media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/s/{share_id}/technical", dependencies=[Depends(enforce_rate_limit)])
+def start_share_technical(share_id: str, request: Request):
+    # Public capability URL, no mobile client secret in web source. A foreign
+    # website cannot silently spend inference via a visitor's browser.
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") not in (str(request.base_url).rstrip("/"), SHARE_BASE_URL):
+        raise HTTPException(status_code=403, detail="Open the shared page to generate technical data.")
+    bucket, _ = _load_share_meta(share_id)
+    result = _load_share_motion(bucket, share_id)
+    if result is not None:
+        return {"status": "ready"}
+    status = MOTION_JOBS.start(share_id, lambda progress: _generate_share_motion(share_id, progress))
+    code = 429 if status["status"] == "busy" else 202
+    return Response(json.dumps(status), status_code=code, media_type="application/json", headers={"Cache-Control": "no-store", "Retry-After": "5"})
+
+
+@app.get("/share-assets/technical-v1.js")
+def share_technical_script():
+    return Response(SHARE_HTML_PATH.with_name("share-technical.js").read_text(), media_type="application/javascript", headers={"Cache-Control": "public, max-age=300"})
+
+
+@app.get("/share-assets/technical-v1.css")
+def share_technical_style():
+    return Response(SHARE_HTML_PATH.with_name("share-technical.css").read_text(), media_type="text/css", headers={"Cache-Control": "public, max-age=300"})
+
+
 def _render_share_page(share_id: str) -> HTMLResponse:
     _, meta = _load_share_meta(share_id)
 
@@ -3021,7 +3248,9 @@ def _render_share_page(share_id: str) -> HTMLResponse:
     clip_name = _share_asset_name(meta, "playback", skeleton_name)
     poster_name = _share_asset_name(meta, "poster", "poster.jpg")
 
-    html = SHARE_HTML_PATH.read_text(encoding="utf-8")
+    html = SHARE_HTML_PATH.read_text(encoding="utf-8").replace(
+        "{{TECHNICAL_PANEL}}", SHARE_HTML_PATH.with_name("share-technical.html").read_text(encoding="utf-8")
+    )
     replacements = {
         "{{TITLE}}": "You have to see this send",
         "{{HEADLINE}}": headline,

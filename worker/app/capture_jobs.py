@@ -161,6 +161,14 @@ class CaptureJobQueue:
             return None
         return self._job(row)
 
+    def has_recent_work(self, seconds: int) -> bool:
+        """Include work completed after the submitting phone disconnected."""
+        with self._connection() as connection:
+            return connection.execute(
+                "SELECT 1 FROM capture_jobs WHERE status IN ('queued','processing') "
+                "OR updated_at > ? LIMIT 1", (time.time() - seconds,)
+            ).fetchone() is not None
+
     def has_capacity(self) -> bool:
         """A preflight hint; submit still checks capacity atomically."""
         self.cleanup()

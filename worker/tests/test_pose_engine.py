@@ -127,3 +127,41 @@ def test_small_rider_movement_remains_trackable(monkeypatch):
     second = engine.process(frame)
     assert first is not None and second is not None
     assert first[0].x < second[0].x < 0.5
+
+
+def test_reacquire_after_occlusion_requires_consecutive_confirmations(monkeypatch):
+    moved = [365, 110, 475, 760]
+    detections = iter([[RIDER]] + [[]] * 8 + [[moved], [], [moved], [moved]])
+    visible = True
+    engine = tracking_engine(monkeypatch, detections, rider_visible=lambda: visible)
+    frame = np.full((1000, 1000, 3), 35, dtype=np.uint8)
+    assert engine.process(frame) is not None
+    visible = False
+    for _ in range(8):
+        lost = engine.process(frame)
+    assert lost is None
+    visible = True
+    for _ in range(3):
+        assert engine.process(frame) is None
+    recovered = engine.process(frame)
+    assert recovered is not None and 0.36 < recovered[11].x < 0.48
+    assert recovered[11].source == "detected"
+
+
+def test_no_reacquisition_for_distant_ambiguous_or_different_jersey(monkeypatch):
+    moved = [365, 110, 475, 760]
+    detections = iter([[RIDER]] + [[]] * 8 + [[BYSTANDER]] * 3
+                      + [[moved, BYSTANDER]] * 3 + [[moved]] * 3 + [[RIDER]])
+    visible = True
+    engine = tracking_engine(monkeypatch, detections, rider_visible=lambda: visible)
+    frame = np.full((1000, 1000, 3), 35, dtype=np.uint8)
+    assert engine.process(frame) is not None
+    visible = False
+    for _ in range(8):
+        engine.process(frame)
+    visible = True
+    for _ in range(6):
+        assert engine.process(frame) is None
+    for _ in range(3):
+        assert engine.process(255 - frame) is None
+    assert engine.process(frame)[11].x < 0.3

@@ -15,13 +15,16 @@ primary_region = 'cdg'
   RIDERLENS_JOB_DIR = '/data/jobs'
   RIDERLENS_MAX_QUEUED_JOBS = '4'
   RIDERLENS_LEGACY_WAIT_SECONDS = '10'
+  RIDERLENS_IDLE_SECONDS = '300'
   SENTRY_DSN = 'https://9b62e80d08875c74cf3dcbff87660da8@o4511693741948928.ingest.us.sentry.io/4511733886943232'
+
+[[restart]]
+  policy = 'on-failure'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  # Queued work must continue after the phone closes its HTTP connection.
-  # Fly Proxy cannot infer background-job activity from request concurrency.
+  # app.serve exits cleanly after idle time. Only the worker sees queued jobs.
   auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 0

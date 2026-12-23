@@ -1,0 +1,69 @@
+<section id="motionLab" class="motion-lab" data-share-id="{{SHARE_ID}}" hidden aria-labelledby="labTitle">
+  <div class="lab-heading">
+    <div><p class="lab-eyebrow">RIDERLENS / MOTION LAB</p><h2 id="labTitle">Every joint. Over time.</h2>
+      <p class="lab-intro">Explore the rider's movement, with or without the video.</p></div>
+    <span class="lab-badge">2D IMAGE ANALYSIS</span>
+  </div>
+  <div class="lab-loading" id="labLoading">
+    <div><h3>Turn this clip into motion data</h3><p id="labStatus" role="status" aria-live="polite">Checking for saved analysis…</p></div>
+    <button id="generateMotion" type="button" hidden>Generate analysis</button>
+    <progress id="labProgress" max="100" value="0" aria-label="Analysis progress" hidden></progress>
+  </div>
+  <div id="labWorkspace" hidden>
+    <div class="lab-toolbar">
+      <label>Display<select id="motionDisplay"><option value="skeleton">Skeleton only</option><option value="video">Video + skeleton</option><option value="graphs">Graphs only</option></select></label>
+      <label>Track joint<select id="motionJoint"></select></label>
+      <label class="lab-check"><input id="motionTrail" type="checkbox" checked /> Show trajectory</label>
+      <label class="lab-check"><input id="motionCenter" type="checkbox" /> Center on hips</label>
+    </div>
+    <div class="lab-grid">
+      <div class="motion-stage" id="motionStage">
+        <video id="motionVideo" playsinline muted preload="none" hidden></video>
+        <canvas id="motionCanvas" aria-label="Animated rider skeleton and selected joint trajectory"></canvas>
+        <span class="stage-label" id="stageLabel">SKELETON / IMAGE POSITION</span>
+      </div>
+      <aside class="lab-readout" aria-label="Selected joint measurements">
+        <p class="lab-eyebrow" id="jointTitle">LEFT KNEE</p>
+        <div class="lab-measures">
+          <div><span>X position</span><strong id="valueX">—</strong><small>px · from left edge</small></div>
+          <div><span>Y position</span><strong id="valueY">—</strong><small>px · above image bottom</small></div>
+          <div><span>Speed <em>experimental</em></span><strong id="valueSpeed">—</strong><small>px/s · image plane</small></div>
+          <div><span>Acceleration <em>experimental</em></span><strong id="valueAcceleration">—</strong><small>px/s² · magnitude</small></div>
+        </div>
+        <p id="jointQuality" class="lab-caption"></p>
+      </aside>
+    </div>
+    <div class="lab-transport">
+      <div class="lab-playback">
+        <button id="motionPrevious" type="button" aria-label="Previous analyzed frame">← Frame</button>
+        <button id="motionPlay" class="lab-primary" type="button">Play</button>
+        <button id="motionNext" type="button" aria-label="Next analyzed frame">Frame →</button>
+        <label class="speed-label">Speed<select id="motionSpeed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select></label>
+        <output id="motionTime" for="motionTimeRange">0.000 s</output>
+      </div>
+      <input id="motionTimeRange" type="range" min="0" max="0" step="1" value="0" aria-label="Analyzed frame" />
+      <p class="lab-caption">The cursor, skeleton and measurements follow the same analyzed frame.</p>
+    </div>
+    <div class="lab-chart-card">
+      <div class="lab-chart-heading"><h3>Movement over time</h3>
+        <label>Measurement<select id="motionMetric">
+          <option value="y">Vertical position · px</option><option value="x">Horizontal position · px</option>
+          <option value="speed">Speed · px/s (experimental)</option><option value="acceleration">Acceleration · px/s² (experimental)</option>
+          <option value="angle">Joint angle · degrees</option>
+        </select></label>
+      </div>
+      <svg id="motionChart" viewBox="0 0 900 260" role="img" aria-label="Selected joint measurement over time"></svg>
+      <p class="lab-caption" id="chartNote">Select a point on the graph to inspect that moment.</p>
+    </div>
+    <div class="lab-export">
+      <div><h3>Take the data further</h3><p>All tracked joints and timestamps, including confidence and gaps.</p></div>
+      <div class="lab-actions"><button id="motionCsv" type="button">Export CSV</button><button id="motionJson" type="button">Data + method (JSON)</button><button id="motionLink" type="button">Copy technical link</button></div>
+    </div>
+    <p id="exportStatus" role="status" aria-live="polite" class="lab-caption"></p>
+    <details class="lab-method" open><summary>How to read these measurements</summary>
+      <p>Coordinates are in image pixels: X increases to the right; Y increases upward from the bottom of the image. A joint's Y position is not jump height or height above the ground. Camera movement and perspective affect every trajectory.</p>
+      <p>Speed and acceleration are experimental image-plane estimates, not m/s or m/s². A centered quadratic fit over seven reliable samples reduces detection noise. Gaps, held detections and the first/last three samples of a continuous segment have no derivative values. Raw positions are preserved in the export.</p>
+      <p id="motionSourceNote"></p><p id="motionMethodNote"></p>
+    </details>
+  </div>
+</section>
