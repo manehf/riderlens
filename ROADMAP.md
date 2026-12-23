@@ -1,7 +1,24 @@
 # RiderLens Roadmap
 
-Status date: July 15, 2026. One page, kept honest — update as things ship.
-Deep background: `riderlens-mvp-plan.md` (product), `riderlens-architecture-infrastructure-review.md` (infrastructure).
+Status date: December 23, 2026. One page, kept honest — update as things ship.
+Deep background: `riderlens-mvp-plan.md` (product), `riderlens-architecture-infrastructure-review.md` (infrastructure), `docs/ai-pose-and-product-direction-2026-12.md` (Dec 2026 AI vs RTMPose benchmarks & product direction).
+
+---
+
+## December 18–23: worker release 49, AI vs RTMPose benchmarks & product direction
+
+- **Worker v49 deployed (Fly.io, Dec 18) and synced to `main` (`6c14441`, 209/209 worker tests passing)**:
+  - Post-occlusion rider reacquisition in `worker/app/pose_engine.py` (jersey-color + consecutive-frame confirmation; validated 77/77 post-tree frames recovered on a real shared clip).
+  - Result-video compression (~38% smaller payload at 1080p/60 fps) to reduce iOS download failures.
+  - Automatic idle shutdown after 5 minutes via `worker/app/serve.py` (`RIDERLENS_IDLE_SECONDS=300`), targeting ~$3–5/mo vs ~$34/mo always-on, with ~8.5s cold start and preserved job results.
+  - Motion Lab technical share view (`worker/app/motion.py`, `share-technical.*`).
+- **RTMPose vs Vision AI benchmarks (Dec 19–20, 11 models)**:
+  - **Keep RTMPose for continuous skeleton**: on 36 human-verified points across 9 frames, RTMPose (`6.10 px`, local, $0) is close to the best VLM (`Gemini Carbon` `5.47 px`, ~$0.006/frame), while cheap VLMs are much worse (`17.5–100.9 px`).
+  - **Local 2nd-crop experiment archived on `exp/pose-recovery` (`2bbefc2`)**: across 4 full clips (651 frames), it recovered only +2 frames (gaps 15 → 13) with no jitter reduction or occlusion recovery. Not shipped.
+  - **Use Gemini MP4 at 10 FPS for jump analysis**: 20/20 correct classifications across 4 test segments (5 Gemini models), both video-only and with RTMPose; sending RTMPose added +89% input tokens without improving classification. Timestamps diverge (~0.2–0.6s) and slow-mo detection is inconsistent, so AI times must not drive uncalibrated height estimates.
+- **Next cycle focus** (details in `docs/ai-pose-and-product-direction-2026-12.md`):
+  - **P0**: reserve free credits until a useful-pose result completes, flag empty-pose outputs instead of marking `ready`, fix share privacy (`rider_name`, publish confirmation, `deleteToken`, reprocess invalidation), align site/store claims on airtime/height.
+  - **P1**: validate Gemini MP4 10 FPS jump classification + coaching on 15–20 real clips (including absorption, lateral & 3/4 whip/scrub/tabletop, crashes, slow-mo, negatives; gate: 0 severe errors, ≥85% accuracy with honest abstention), then build the defensible app loop: **Spot/Jump folders + "Mine" flag**, **takeoff-synced side-by-side comparison**, **AI per-jump review**, and **AI longitudinal evolution**.
 
 ---
 
@@ -118,3 +135,5 @@ Builds exist (iOS submitted to TestFlight, Android AAB ready). Remaining, in ord
 - **Shares are capability links**: public bucket + unguessable 128-bit ID; no accounts, no automatic expiry; sender can revoke, and revoked URLs render a branded tombstone — never a 404 (QR codes burned into videos must never dead-end). Importing a shared session is free (no analysis compute); reprocessing an import follows normal quota rules.
 - Share metadata carries `sharedByName`, never `riderName` — the app owner is usually the filmer, not the rider.
 - Generated clips contain only analyzed footage, with no promotional QR end cards. App discovery belongs on the share page. The existing watermark is unchanged; Pro watermark policy is a separate decision.
+- **RTMPose owns the skeleton; Vision AI owns jump understanding**: do not replace RTMPose frame-by-frame with paid VLMs. Validate AI jump classification/coaching offline on MP4 10 FPS before mobile integration, with mandatory abstention when a pure side view cannot separate intentional style (*whip/scrub/tabletop*) from a mistake.
+- **No uncalibrated height in slow-motion**: never show `flight.heightMeters` when real-time playback speed is unverified, and never assign arbitrary 0–100 jump scores.
