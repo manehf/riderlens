@@ -12,6 +12,7 @@ import type { RiderLensStore } from "../hooks/useRiderLensMvp";
 import { useKeyboardNudge } from "../hooks/useKeyboardNudge";
 import { getRecordTitle, getSystemTags } from "../services/analysis";
 import { isComparableRecord } from "../services/comparisonSync";
+import { effectiveJumpType, JUMP_TYPE_LABELS } from "../services/jumpCoach";
 import { radius, spacing, tokens } from "../theme/tokens";
 import type { JumpRecord } from "../types/domain";
 
@@ -421,6 +422,7 @@ function PosterCell({
   disabled?: boolean;
 }) {
   const tags = recordTags(record);
+  const jumpType = effectiveJumpType(record);
 
   return (
     <Pressable
@@ -459,6 +461,12 @@ function PosterCell({
               {record.status === "failed" ? "Failed" : record.analysisJobId ? "Waiting for analysis" : record.status === "processing" ? "Processing" : "Queued"}
             </Chip>
           </View>
+        ) : jumpType ? (
+          <View style={styles.posterTypeBadge}>
+            <AppText size={10} weight="bold" color={jumpType === "crash" ? "#ff9f9f" : tokens.electric} numberOfLines={1}>
+              {JUMP_TYPE_LABELS[jumpType]}
+            </AppText>
+          </View>
         ) : null}
       </View>
       <View style={styles.cellBody}>
@@ -468,6 +476,10 @@ function PosterCell({
         {tags.length > 0 ? (
           <AppText color={tokens.green} size={11} weight="semi" numberOfLines={1}>
             {tags.map((tag) => `# ${tag}`).join("  ")}
+          </AppText>
+        ) : record.origin === "shared" && record.sharedByName ? (
+          <AppText color={tokens.textMuted} size={11} numberOfLines={1}>
+            Shared by {record.sharedByName}
           </AppText>
         ) : null}
       </View>
@@ -644,6 +656,16 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 6,
     right: 6
+  },
+  posterTypeBadge: {
+    position: "absolute",
+    left: 6,
+    bottom: 6,
+    maxWidth: "88%",
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(16,20,17,0.82)",
+    paddingHorizontal: 8,
+    paddingVertical: 3
   },
   cellBody: {
     gap: 2,

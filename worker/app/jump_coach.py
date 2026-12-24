@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import ssl
 import subprocess
 import tempfile
 import urllib.error
@@ -22,7 +23,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+try:
+    import certifi
+except ImportError:  # pragma: no cover
+    certifi = None
+
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 KNOWLEDGE_PATH = Path(__file__).resolve().parent / "knowledge" / "regular_jump.md"
 
@@ -276,8 +282,9 @@ def _call_gemini_json(
             "x-goog-api-key": api_key,
         },
     )
+    ssl_context = ssl.create_default_context(cafile=certifi.where()) if certifi is not None else None
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        with urllib.request.urlopen(request, timeout=timeout_seconds, context=ssl_context) as response:
             raw = response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
         if error.code in (401, 403):

@@ -60,7 +60,7 @@ def test_coach_jump_parses_structured_review_and_passes_user_intent(monkeypatch)
                 "nextFocus": "Keep eyes further down the landing transition.",
                 "caveat": "Side view limits visibility of full lateral lean.",
             },
-            "gemini-2.5-flash",
+            "gemini-3.8-flash",
         )
 
     monkeypatch.setattr(jump_coach, "transcode_clip_for_gemini", fake_transcode)
@@ -76,7 +76,7 @@ def test_coach_jump_parses_structured_review_and_passes_user_intent(monkeypatch)
     body = response.json()
     assert body["jumpType"] == "scrub"
     assert body["confidence"] == "medium"
-    assert body["model"] == "gemini-2.5-flash"
+    assert body["model"] == "gemini-3.8-flash"
     assert len(body["phases"]) == 2
     assert "scrub" in captured["parts"][1]["text"]
 
@@ -92,7 +92,7 @@ def test_coach_evolution_synthesizes_trend(monkeypatch):
                 "repeatingPattern": "Arms still tense slightly just after leaving the lip.",
                 "nextSessionFocus": "Stay tall through the lip, then relax elbows at the apex.",
             },
-            "gemini-2.5-flash",
+            "gemini-3.8-flash",
         )
 
     monkeypatch.setattr(jump_coach, "_call_gemini_json", fake_gemini)
@@ -127,7 +127,7 @@ def test_coach_evolution_synthesizes_trend(monkeypatch):
     assert body["trend"] == "improving"
     assert body["runCount"] == 2
     assert body["tag"] == "Sintra"
-    assert body["model"] == "gemini-2.5-flash"
+    assert body["model"] == "gemini-3.8-flash"
 
 
 def test_coach_evolution_rejects_single_run():
