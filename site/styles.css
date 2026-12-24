@@ -899,7 +899,8 @@ details[open] .faq-icon::after {
   display: flex;
   gap: 28px;
   justify-content: space-between;
-  left: max(18px, calc((100vw - var(--max-width)) / 2 + var(--page-gutter)));
+  left: 18px;
+  margin-inline: auto;
   max-width: 760px;
   padding: 20px;
   position: fixed;
