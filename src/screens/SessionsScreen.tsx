@@ -1,4 +1,4 @@
-import { Columns2, FileVideo, Settings, Sparkles, TrendingUp, X } from "lucide-react-native";
+import { Columns2, FileVideo, Lock, Settings, Sparkles, TrendingUp, X } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -99,6 +99,8 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
   const firstResultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingFirstResultPaywallRef = useRef(false);
   const pendingSettingsUpgradeRef = useRef(false);
+  const pendingEvolutionUpgradeRef = useRef(false);
+  const pendingRecordUpgradeSourceRef = useRef<"ai_coach_limit" | "rebuild_limit" | null>(null);
 
   function exitCompareMode() {
     setCompareMode(false);
@@ -131,7 +133,26 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
     []
   );
 
-  function flushFirstResultPaywall() {
+  function flushOpenRecordPaywall() {
+    const explicitSource = pendingRecordUpgradeSourceRef.current;
+    if (explicitSource) {
+      pendingRecordUpgradeSourceRef.current = null;
+      pendingFirstResultPaywallRef.current = false;
+      if (firstResultTimerRef.current) {
+        clearTimeout(firstResultTimerRef.current);
+        firstResultTimerRef.current = null;
+      }
+      void pro.upgrade({
+        paywall_source: explicitSource,
+        free_used: pro.freeUsed,
+        free_limit: pro.freeLimit,
+        free_remaining: pro.freeRemaining,
+        ai_free_used: pro.aiFreeUsed,
+        ai_free_limit: pro.aiFreeLimit,
+        ai_free_remaining: pro.aiFreeRemaining
+      });
+      return;
+    }
     if (!pendingFirstResultPaywallRef.current) return;
     pendingFirstResultPaywallRef.current = false;
     if (firstResultTimerRef.current) {
@@ -139,6 +160,44 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
       firstResultTimerRef.current = null;
     }
     pro.presentFirstResultPaywall();
+  }
+
+  function flushEvolutionUpgrade() {
+    if (!pendingEvolutionUpgradeRef.current) return;
+    pendingEvolutionUpgradeRef.current = false;
+    if (firstResultTimerRef.current) {
+      clearTimeout(firstResultTimerRef.current);
+      firstResultTimerRef.current = null;
+    }
+    void pro.upgrade({
+      paywall_source: "evolution_gate",
+      free_used: pro.freeUsed,
+      free_limit: pro.freeLimit,
+      free_remaining: pro.freeRemaining,
+      ai_free_used: pro.aiFreeUsed,
+      ai_free_limit: pro.aiFreeLimit,
+      ai_free_remaining: pro.aiFreeRemaining
+    });
+  }
+
+  function requestUpgradeFromOpenRecord(source: "ai_coach_limit" | "rebuild_limit") {
+    pendingRecordUpgradeSourceRef.current = source;
+    pendingFirstResultPaywallRef.current = false;
+    setShareOverlayOpen(false);
+    setOpenRecordId(undefined);
+    if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
+    if (Platform.OS !== "ios") {
+      firstResultTimerRef.current = setTimeout(flushOpenRecordPaywall, 300);
+    }
+  }
+
+  function requestUpgradeFromEvolution() {
+    pendingEvolutionUpgradeRef.current = true;
+    setEvolutionOpen(false);
+    if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
+    if (Platform.OS !== "ios") {
+      firstResultTimerRef.current = setTimeout(flushEvolutionUpgrade, 300);
+    }
   }
 
   function flushSettingsUpgrade() {
@@ -166,7 +225,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
       // On iOS, Modal onDismiss fires once UIKit finishes tearing down the sheet.
       // Android does not reliably emit onDismiss, so keep a fallback timer.
       if (Platform.OS !== "ios") {
-        firstResultTimerRef.current = setTimeout(flushFirstResultPaywall, 300);
+        firstResultTimerRef.current = setTimeout(flushOpenRecordPaywall, 300);
       }
     }
   }
@@ -287,6 +346,9 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                       <AppText size={12} weight="bold" color={tokens.green}>
                         Evolution
                       </AppText>
+                      {pro.available && !pro.isPro ? (
+                        <Lock color={tokens.green} size={11} strokeWidth={2.5} />
+                      ) : null}
                     </Pressable>
                   ) : null}
                   {tags.length > 0 ? (
@@ -354,7 +416,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
         presentationStyle="pageSheet"
         supportedOrientations={["portrait"]}
         onRequestClose={closeOpenRecord}
-        onDismiss={flushFirstResultPaywall}
+        onDismiss={flushOpenRecordPaywall}
       >
         {openRecord ? (
           <SafeAreaView style={styles.sheetRoot} edges={["top", "bottom"]}>
@@ -396,6 +458,12 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                 onOpenShareModal={() => setShareOverlayOpen(true)}
                 onRequestCoachReview={store.reviewRecordWithAi}
                 onCorrectJumpType={store.setRecordJumpType}
+                isPro={pro.isPro}
+                proAvailable={pro.available}
+                aiFreeRemaining={pro.aiFreeRemaining}
+                aiCoachBusy={pro.aiCoachBusy}
+                onRequestAiUpgrade={() => requestUpgradeFromOpenRecord("ai_coach_limit")}
+                onRequestRebuildUpgrade={() => requestUpgradeFromOpenRecord("rebuild_limit")}
                 profileName={store.profile.name}
                 onRetry={(record) => store.retryRecord(record.id)}
                 onReprocess={(record) => {
@@ -437,7 +505,12 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
         visible={evolutionOpen}
         tag={filter}
         records={filtered}
+        isPro={pro.isPro}
+        proAvailable={pro.available}
+        onFetchReport={store.requestEvolutionWithAi}
+        onRequestUpgrade={requestUpgradeFromEvolution}
         onClose={() => setEvolutionOpen(false)}
+        onDismiss={flushEvolutionUpgrade}
       />
 
       <SettingsSheet

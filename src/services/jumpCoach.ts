@@ -1,5 +1,10 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import type { EvolutionReport, JumpCoachReview, JumpCoachType, JumpRecord, SkillType } from "../types/domain";
 import { getWorkerUrlCandidates } from "./analysisWorker";
+
+const EVOLUTION_CACHE_STORAGE_KEY = "riderlens:evolution-cache:v1";
+const EVOLUTION_CACHE_MAX_ENTRIES = 10;
 
 export const JUMP_TYPE_LABELS: Record<JumpCoachType, string> = {
   straight_jump: "Straight jump",
@@ -66,9 +71,39 @@ export function evolutionCacheKey(records: JumpRecord[], tag?: string): string {
   return `${tag ?? "__all__"}::${sig}`;
 }
 
-function workerHeaders(): Record<string, string> {
+type EvolutionCacheStore = Record<string, { report: EvolutionReport; savedAt: number }>;
+
+export async function loadCachedEvolutionReport(key: string): Promise<EvolutionReport | undefined> {
+  try {
+    const raw = await AsyncStorage.getItem(EVOLUTION_CACHE_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as EvolutionCacheStore;
+    return parsed?.[key]?.report;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveCachedEvolutionReport(key: string, report: EvolutionReport): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(EVOLUTION_CACHE_STORAGE_KEY);
+    const parsed: EvolutionCacheStore = raw ? (JSON.parse(raw) as EvolutionCacheStore) : {};
+    parsed[key] = { report, savedAt: Date.now() };
+    const entries = Object.entries(parsed)
+      .sort((a, b) => b[1].savedAt - a[1].savedAt)
+      .slice(0, EVOLUTION_CACHE_MAX_ENTRIES);
+    await AsyncStorage.setItem(EVOLUTION_CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Cache persistence is best-effort.
+  }
+}
+
+function workerHeaders(clientId?: string): Record<string, string> {
+  const headers: Record<string, string> = {};
   const key = process.env.EXPO_PUBLIC_ANALYSIS_WORKER_KEY;
-  return key ? { "x-riderlens-key": key } : {};
+  if (key) headers["x-riderlens-key"] = key;
+  if (clientId && clientId.trim()) headers["x-riderlens-client-id"] = clientId.trim();
+  return headers;
 }
 
 function videoFormPart(videoUri: string) {
@@ -112,6 +147,7 @@ export async function requestJumpCoachReview(input: {
   videoUri: string;
   userIntent?: JumpCoachType;
   skillType?: SkillType;
+  clientId?: string;
 }): Promise<JumpCoachReview> {
   const workerUrl = await resolveCoachWorkerUrl();
   const formData = new FormData();
@@ -128,7 +164,7 @@ export async function requestJumpCoachReview(input: {
   try {
     const response = await fetch(`${workerUrl}/coach/jump`, {
       method: "POST",
-      headers: workerHeaders(),
+      headers: workerHeaders(input.clientId),
       body: formData,
       signal: controller.signal
     });
@@ -148,6 +184,7 @@ export async function requestJumpCoachReview(input: {
 export async function requestEvolutionReport(input: {
   tag?: string;
   records: JumpRecord[];
+  clientId?: string;
 }): Promise<EvolutionReport> {
   const runs = buildEvolutionRuns(input.records);
   if (runs.length < 2) {
@@ -161,7 +198,7 @@ export async function requestEvolutionReport(input: {
     const response = await fetch(`${workerUrl}/coach/evolution`, {
       method: "POST",
       headers: {
-        ...workerHeaders(),
+        ...workerHeaders(input.clientId),
         "Content-Type": "application/json"
       },
       body: JSON.stringify({

@@ -37,6 +37,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getRecordTitle, getSystemTags } from "../services/analysis";
+import { canFreeRebuildRecord } from "../services/analysisAllowance";
 import { createPlaybackController } from "../services/playbackController";
 import { loadRecordDetail } from "../services/recordStore";
 import { radius, spacing, tokens } from "../theme/tokens";
@@ -51,8 +52,18 @@ type RecordCardProps = {
   onShareLink?: (record: JumpRecord) => Promise<void>;
   onPublishShare?: (record: JumpRecord, includeName: boolean) => Promise<string>;
   onOpenShareModal?: () => void;
-  onRequestCoachReview?: (recordId: string, userIntent?: JumpCoachType) => Promise<JumpCoachReview>;
+  onRequestCoachReview?: (
+    recordId: string,
+    userIntent?: JumpCoachType,
+    options?: { isCorrection?: boolean }
+  ) => Promise<JumpCoachReview>;
   onCorrectJumpType?: (recordId: string, jumpType: JumpCoachType) => void;
+  isPro?: boolean;
+  proAvailable?: boolean;
+  aiFreeRemaining?: number;
+  aiCoachBusy?: boolean;
+  onRequestAiUpgrade?: () => void;
+  onRequestRebuildUpgrade?: () => void;
   profileName?: string;
   onRetry?: (record: JumpRecord) => void;
   /** Reopen the trim step to fix rotation or the window and rebuild the record. */
@@ -958,6 +969,12 @@ export function RecordCard({
   onOpenShareModal,
   onRequestCoachReview,
   onCorrectJumpType,
+  isPro = false,
+  proAvailable = false,
+  aiFreeRemaining = 3,
+  aiCoachBusy = false,
+  onRequestAiUpgrade,
+  onRequestRebuildUpgrade,
   profileName,
   onRetry,
   onDelete,
@@ -1182,13 +1199,19 @@ export function RecordCard({
             {sharingLink ? "Preparing..." : onOpenShareModal || onPublishShare ? "Share / QR" : "Share"}
           </Button>
         ) : null}
-        {record.status === "ready" && onReprocess ? (
+        {record.status === "ready" && record.origin !== "shared" && onReprocess ? (
           <Button
             icon={RefreshCcw}
             variant="secondary"
             size="sm"
             accessibilityLabel="Rebuild or re-trim this record"
-            onPress={() => onReprocess(record)}
+            onPress={() => {
+              if (!isPro && proAvailable && !canFreeRebuildRecord(record)) {
+                onRequestRebuildUpgrade?.();
+                return;
+              }
+              onReprocess(record);
+            }}
             style={styles.actionButton}
           >
             Rebuild
@@ -1241,8 +1264,13 @@ export function RecordCard({
         <View style={flush ? styles.sectionFlush : undefined}>
           <JumpCoachCard
             record={record}
+            isPro={isPro}
+            proAvailable={proAvailable}
+            aiFreeRemaining={aiFreeRemaining}
+            aiCoachBusy={aiCoachBusy}
             onRequestReview={onRequestCoachReview}
             onCorrectJumpType={onCorrectJumpType}
+            onRequestUpgrade={onRequestAiUpgrade}
           />
         </View>
       ) : null}

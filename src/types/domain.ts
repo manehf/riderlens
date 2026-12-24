@@ -244,6 +244,12 @@ export type JumpRecord = {
   /** On-demand AI Jump Coach review (Gemini 10 FPS) & optional 1-tap rider correction. */
   coachReview?: JumpCoachReview;
   userJumpType?: JumpCoachType;
+  /** Number of rebuilds performed on an already-ready jump (Free cap = 2). */
+  rebuildCount?: number;
+  /** True once a Free rider has used their 1 free "Correct type -> Re-evaluate" retry. */
+  coachCorrectionUsed?: boolean;
+  /** Grants 1 free AI Coach refresh after rebuilding a jump that already had a review. */
+  coachPostRebuildRefreshEligible?: boolean;
   error?: string;
 };
 

@@ -19,9 +19,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 try:
     import certifi
@@ -86,7 +86,9 @@ class EvolutionRunInput(BaseModel):
     jumpType: JumpCoachType
     confidence: CoachConfidence = "medium"
     summary: str = Field(min_length=1, max_length=600)
-    positives: list[str] = Field(default_factory=list, max_length=4)
+    positives: list[Annotated[str, StringConstraints(min_length=1, max_length=240)]] = Field(
+        default_factory=list, max_length=4
+    )
     nextFocus: str = Field(min_length=1, max_length=280)
 
 
@@ -210,9 +212,51 @@ Rules:
 - Keep language concise, encouraging, grounded, and free of scores or fabricated metrics."""
 
 
-def transcode_clip_for_gemini(input_path: Path, output_path: Path, fps: int = 10, max_edge: int = 720) -> Path:
+MAX_COACH_CLIP_DURATION_SECONDS = 10.0
+MAX_COACH_INPUT_DURATION_SECONDS = 10.5
+MAX_COACH_TRANSCODED_BYTES = 12 * 1024 * 1024
+
+
+def probe_video_duration_seconds(input_path: Path) -> float | None:
+    """Return video duration in seconds via ffprobe, or None if unreadable."""
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(input_path),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        value = float((proc.stdout or "").strip())
+        return value if value > 0 else None
+    except ValueError:
+        return None
+
+
+def transcode_clip_for_gemini(
+    input_path: Path,
+    output_path: Path,
+    fps: int = 10,
+    max_edge: int = 720,
+    max_duration_seconds: float = MAX_COACH_CLIP_DURATION_SECONDS,
+) -> Path:
     """Downsample a trimmed jump clip to 10 FPS muted MP4 capped on the longest
-    edge so portrait clips stay crisp enough to read wheel-to-ground clearance."""
+    edge and hard-bounded by max_duration_seconds so video token cost stays bounded."""
+    duration = probe_video_duration_seconds(input_path)
+    if duration is not None and duration > MAX_COACH_INPUT_DURATION_SECONDS:
+        raise JumpCoachError(
+            "Clip is too long for AI review. Trim to 8 seconds or less.",
+            status_code=422,
+        )
     scale_filter = (
         f"fps={fps},"
         f"scale='if(gte(iw,ih),min({max_edge},iw),-2)':'if(gte(iw,ih),-2,min({max_edge},ih))'"
@@ -222,6 +266,8 @@ def transcode_clip_for_gemini(input_path: Path, output_path: Path, fps: int = 10
         "-y",
         "-i",
         str(input_path),
+        "-t",
+        f"{max_duration_seconds:.2f}",
         "-vf",
         scale_filter,
         "-an",
@@ -264,18 +310,24 @@ def _call_gemini_json(
     response_schema: dict,
     model: str | None = None,
     timeout_seconds: int = 60,
+    usage_out: dict | None = None,
 ) -> tuple[dict, str]:
     api_key = _gemini_api_key()
     selected_model = (model or _gemini_model()).strip()
     endpoint = f"{GEMINI_API_BASE}/{urllib.parse.quote(selected_model, safe='')}:generateContent"
+    thinking_level = (os.getenv("RIDERLENS_GEMINI_THINKING_LEVEL") or "LOW").strip().upper()
+    generation_config: dict = {
+        "temperature": 0.1,
+        "maxOutputTokens": int(os.getenv("RIDERLENS_GEMINI_MAX_OUTPUT_TOKENS", "1024")),
+        "responseMimeType": "application/json",
+        "responseSchema": response_schema,
+    }
+    if thinking_level and thinking_level != "OFF":
+        generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
     body = {
         "systemInstruction": {"parts": [{"text": system_instruction}]},
         "contents": [{"role": "user", "parts": parts}],
-        "generationConfig": {
-            "temperature": 0.1,
-            "responseMimeType": "application/json",
-            "responseSchema": response_schema,
-        },
+        "generationConfig": generation_config,
     }
     encoded = json.dumps(body, separators=(",", ":")).encode("utf-8")
     request = urllib.request.Request(
@@ -302,6 +354,13 @@ def _call_gemini_json(
 
     try:
         envelope = json.loads(raw)
+        if usage_out is not None and isinstance(envelope.get("usageMetadata"), dict):
+            meta = envelope["usageMetadata"]
+            prompt_tokens = int(meta.get("promptTokenCount") or 0)
+            candidates_tokens = int(meta.get("candidatesTokenCount") or 0)
+            thoughts_tokens = int(meta.get("thoughtsTokenCount") or 0)
+            usage_out["promptTokens"] = prompt_tokens
+            usage_out["outputTokens"] = candidates_tokens + thoughts_tokens
         candidates = envelope.get("candidates") or []
         text_parts = (candidates[0].get("content") or {}).get("parts") or []
         text = "".join(part.get("text", "") for part in text_parts if isinstance(part, dict))
@@ -320,13 +379,14 @@ def analyze_jump_video(
     user_intent: str | None = None,
     skill_type: str | None = None,
     model: str | None = None,
+    usage_out: dict | None = None,
 ) -> JumpCoachReview:
     """Transcode a trimmed jump clip to 10 FPS MP4 and return a structured coaching review."""
     with tempfile.TemporaryDirectory(prefix="riderlens-coach-") as tmp:
         downsampled = transcode_clip_for_gemini(video_path, Path(tmp) / "clip_10fps.mp4")
         video_bytes = downsampled.read_bytes()
 
-    if len(video_bytes) > 18 * 1024 * 1024:
+    if len(video_bytes) > MAX_COACH_TRANSCODED_BYTES:
         raise JumpCoachError("Clip is too large for AI review. Trim to 8 seconds or less.", status_code=422)
 
     prompt_lines = [
@@ -357,13 +417,19 @@ def analyze_jump_video(
         parts=parts,
         response_schema=JUMP_COACH_RESPONSE_SCHEMA,
         model=model,
+        usage_out=usage_out,
     )
     review = JumpCoachReview.model_validate(parsed)
     review.model = used_model
     return review
 
 
-def synthesize_evolution(request: EvolutionRequest, *, model: str | None = None) -> EvolutionReport:
+def synthesize_evolution(
+    request: EvolutionRequest,
+    *,
+    model: str | None = None,
+    usage_out: dict | None = None,
+) -> EvolutionReport:
     """Synthesize longitudinal progression across 2–15 chronological AI-reviewed jumps."""
     tag_context = f"Tag / spot filter: #{request.tag}" if request.tag else "Scope: all reviewed runs"
     lines = [tag_context, f"Total runs (oldest to newest): {len(request.runs)}", ""]
@@ -382,6 +448,7 @@ def synthesize_evolution(request: EvolutionRequest, *, model: str | None = None)
         response_schema=EVOLUTION_RESPONSE_SCHEMA,
         model=model,
         timeout_seconds=35,
+        usage_out=usage_out,
     )
     report = EvolutionReport.model_validate(
         {

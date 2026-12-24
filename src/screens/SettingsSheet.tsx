@@ -4,7 +4,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import { Bike, Copy, Ruler, Share2, Sparkles, User, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Image, Modal, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from "react-native";
+import { Alert, Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppText, Card, DisplayText, NumberText } from "../components/ui";
@@ -163,13 +163,23 @@ export function SettingsSheet({ store, visible, onClose, onRequestUpgrade, onDis
               </View>
               {!pro.isPro ? (
                 <>
-                  <View style={styles.proAllowance}>
-                    <NumberText weight="bold" size={16} color={pro.freeRemaining === 0 ? tokens.amber : tokens.green}>
-                      {pro.freeRemaining}
-                    </NumberText>
-                    <AppText size={12} weight="semi" color={tokens.textMuted}>
-                      {pro.freeRemaining === 1 ? "free analysis left" : "free analyses left"}
-                    </AppText>
+                  <View style={styles.proAllowanceStack}>
+                    <View style={styles.proAllowance}>
+                      <NumberText weight="bold" size={16} color={pro.freeRemaining === 0 ? tokens.amber : tokens.green}>
+                        {pro.freeRemaining}
+                      </NumberText>
+                      <AppText size={12} weight="semi" color={tokens.textMuted}>
+                        {pro.freeRemaining === 1 ? "free jump analysis left" : "free jump analyses left"}
+                      </AppText>
+                    </View>
+                    <View style={styles.proAllowance}>
+                      <NumberText weight="bold" size={16} color={pro.aiFreeRemaining === 0 ? tokens.amber : tokens.green}>
+                        {pro.aiFreeRemaining}
+                      </NumberText>
+                      <AppText size={12} weight="semi" color={tokens.textMuted}>
+                        {pro.aiFreeRemaining === 1 ? "free AI Coach review left" : "free AI Coach reviews left"}
+                      </AppText>
+                    </View>
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -386,6 +396,21 @@ export function SettingsSheet({ store, visible, onClose, onRequestUpgrade, onDis
                 {version}
               </NumberText>
             </View>
+            <View style={styles.legalLinksRow}>
+              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL("https://riderlens.app/privacy/")}>
+                <AppText size={12} weight="semi" color={tokens.textMuted}>
+                  Privacy Policy
+                </AppText>
+              </Pressable>
+              <AppText size={12} color={tokens.border}>
+                ·
+              </AppText>
+              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL("https://riderlens.app/terms/")}>
+                <AppText size={12} weight="semi" color={tokens.textMuted}>
+                  Terms of Use
+                </AppText>
+              </Pressable>
+            </View>
           </Card>
         </ScrollView>
       </SafeAreaView>
@@ -589,8 +614,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between"
   },
+  legalLinksRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: tokens.border,
+    paddingTop: spacing.sm
+  },
   proSpacer: {
     flex: 1
+  },
+  proAllowanceStack: {
+    gap: 4
   },
   proAllowance: {
     flexDirection: "row",

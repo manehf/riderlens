@@ -1,8 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import type { SeriesPoint } from "../types/domain";
+import type { JumpCoachReview, JumpRecord, SeriesPoint } from "../types/domain";
 
 export const FREE_ANALYSIS_LIMIT = 3;
+export const FREE_AI_COACH_LIMIT = 3;
+export const FREE_REBUILD_LIMIT_PER_RECORD = 2;
+export const PRO_MONTHLY_AI_FAIR_USE_LIMIT = 100;
 
 // v3 tracks lifetime free analyses with explicit reservations so failed
 // uploads or empty-pose results never spend a rider's free credit, while
@@ -24,6 +27,12 @@ export type FreeAllowance = {
   reservedIds: string[];
   /** True once the dismissible paywall was shown after viewing the first result. */
   firstResultPaywallShown?: boolean;
+  /** Completed free AI Jump Coach reviews (lifetime, excludes no_jump/unclear). */
+  aiCoachUsed?: number;
+  /** Active calendar month (YYYY-MM) for Pro AI fair-use accounting. */
+  proAiCoachMonth?: string;
+  /** Pro AI calls (Jump Coach + Evolution) counted in proAiCoachMonth. */
+  proAiCoachUsed?: number;
 };
 
 /** Kept for analytics payloads where a local YYYY-MM key is helpful. */
@@ -51,10 +60,17 @@ function normalizeReservedIds(value: unknown): string[] {
 }
 
 export function normalizeFreeAllowance(value: Partial<FreeAllowance> | undefined | null): FreeAllowance {
+  const proMonth =
+    typeof value?.proAiCoachMonth === "string" && /^\d{4}-\d{2}$/.test(value.proAiCoachMonth)
+      ? value.proAiCoachMonth
+      : undefined;
   return {
     used: normalizeFreeAnalysesUsed(value?.used),
     reservedIds: normalizeReservedIds(value?.reservedIds),
-    firstResultPaywallShown: Boolean(value?.firstResultPaywallShown)
+    firstResultPaywallShown: Boolean(value?.firstResultPaywallShown),
+    aiCoachUsed: normalizeFreeAnalysesUsed(value?.aiCoachUsed),
+    proAiCoachMonth: proMonth,
+    proAiCoachUsed: normalizeFreeAnalysesUsed(value?.proAiCoachUsed)
   };
 }
 
@@ -66,6 +82,59 @@ export function getFreeAnalysesUsed(allowance: FreeAllowance | undefined): numbe
 
 export function getFreeAnalysesRemaining(allowance: FreeAllowance | undefined): number {
   return Math.max(0, FREE_ANALYSIS_LIMIT - getFreeAnalysesUsed(allowance));
+}
+
+export function getFreeAiCoachUsed(allowance: FreeAllowance | undefined): number {
+  return normalizeFreeAllowance(allowance).aiCoachUsed ?? 0;
+}
+
+export function getFreeAiCoachRemaining(allowance: FreeAllowance | undefined): number {
+  return Math.max(0, FREE_AI_COACH_LIMIT - getFreeAiCoachUsed(allowance));
+}
+
+export function commitFreeAiCoach(allowance: FreeAllowance | undefined): FreeAllowance {
+  const normalized = normalizeFreeAllowance(allowance);
+  return {
+    ...normalized,
+    aiCoachUsed: (normalized.aiCoachUsed ?? 0) + 1
+  };
+}
+
+export function getProAiCoachMonthlyUsed(allowance: FreeAllowance | undefined, now: Date = new Date()): number {
+  const normalized = normalizeFreeAllowance(allowance);
+  const month = currentAllowanceMonth(now);
+  return normalized.proAiCoachMonth === month ? (normalized.proAiCoachUsed ?? 0) : 0;
+}
+
+export function getProAiCoachMonthlyRemaining(allowance: FreeAllowance | undefined, now: Date = new Date()): number {
+  return Math.max(0, PRO_MONTHLY_AI_FAIR_USE_LIMIT - getProAiCoachMonthlyUsed(allowance, now));
+}
+
+export function commitProAiCoach(allowance: FreeAllowance | undefined, now: Date = new Date()): FreeAllowance {
+  const normalized = normalizeFreeAllowance(allowance);
+  const month = currentAllowanceMonth(now);
+  const current = normalized.proAiCoachMonth === month ? (normalized.proAiCoachUsed ?? 0) : 0;
+  return {
+    ...normalized,
+    proAiCoachMonth: month,
+    proAiCoachUsed: current + 1
+  };
+}
+
+/** True when an AI Jump Coach review produced actionable jump feedback rather
+ * than an inconclusive / non-jump response, so unclear runs never burn a free credit. */
+export function isUsefulCoachReview(review: Pick<JumpCoachReview, "jumpType">): boolean {
+  return review.jumpType !== "no_jump" && review.jumpType !== "unclear";
+}
+
+/** True when a Free rider is allowed to rebuild this record. Rebuilding a
+ * failed/empty-pose record never counts against the per-record cap. */
+export function canFreeRebuildRecord(
+  record: Pick<JumpRecord, "status" | "origin" | "rebuildCount">
+): boolean {
+  if (record.origin === "shared") return false;
+  if (record.status !== "ready") return true;
+  return (record.rebuildCount ?? 0) < FREE_REBUILD_LIMIT_PER_RECORD;
 }
 
 /** Reserve one free credit for an admitted record. Idempotent per recordId. */

@@ -1,11 +1,23 @@
 import type { BillingEventName } from "./capture";
 
 export type PaywallContext = {
-  paywall_source: "free_limit" | "monthly_limit" | "settings" | "header_badge" | "first_result" | "onboarding";
+  paywall_source:
+    | "free_limit"
+    | "monthly_limit"
+    | "ai_coach_limit"
+    | "evolution_gate"
+    | "rebuild_limit"
+    | "settings"
+    | "header_badge"
+    | "first_result"
+    | "onboarding";
   allowance_month?: string;
   free_used?: number;
   free_limit?: number;
   free_remaining?: number;
+  ai_free_used?: number;
+  ai_free_limit?: number;
+  ai_free_remaining?: number;
 };
 
 type Parameters = Record<string, string | number | boolean | undefined>;
@@ -30,7 +42,12 @@ export function createPaywallPresenter(deps: Dependencies) {
     };
     // Start on the next microtask so even a reentrant call shares this promise.
     active = Promise.resolve().then(async () => {
-      if (context.paywall_source === "monthly_limit" || context.paywall_source === "free_limit") {
+      if (
+        context.paywall_source === "monthly_limit" ||
+        context.paywall_source === "free_limit" ||
+        context.paywall_source === "ai_coach_limit" ||
+        context.paywall_source === "rebuild_limit"
+      ) {
         deps.track("allowance_blocked", parameters);
       }
       deps.track("paywall_requested", parameters);

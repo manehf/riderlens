@@ -52,14 +52,15 @@
     <p class="eyebrow">Privacy policy</p>
     <h1>Your library lives on your phone.</h1>
     <p class="legal-summary">RiderLens turns short riding clips into pose-analyzed records. The short version: your library stays on your device, clips are uploaded only to be processed, and we don't sell anything about you.</p>
-    <p class="updated">Effective September 6, 2026</p>
+    <p class="updated">Effective December 24, 2026</p>
   </header>
 
   <section class="legal-section">
     <h2>What we collect and where it lives</h2>
-    <p><strong>Your videos and records</strong> (clips, pose overlays, tags, timestamps) are stored locally on your device. There are no accounts and no cloud library in the current version.</p>
+    <p><strong>Your videos and records</strong> (clips, pose overlays, tags, timestamps, AI review notes) are stored locally on your device. There are no accounts and no cloud library in the current version.</p>
     <p><strong>Your rider profile</strong> (optional: name, photo, body measurements, units) is stored only on your device.</p>
-    <p><strong>Processing uploads:</strong> when a record is created, the selected clip is uploaded to our processing server to generate the trimmed clip, pose overlay, and metrics. To find the riding moment, selected still frames may be sent to Anthropic, our AI processing provider. We do not send your rider profile or an account identifier with those frames. Uploads and processing frames are kept temporarily for processing and retry, then expire and are deleted. We do not build a copy of your library on our servers.</p>
+    <p><strong>Processing uploads:</strong> when a record is created, the selected clip is uploaded to our processing server to generate the trimmed clip, pose overlay, and metrics. Uploads and processing frames are kept temporarily for processing and retry, then expire and are deleted. We do not build a copy of your library on our servers.</p>
+    <p><strong>AI Jump Coach &amp; Evolution (Google Gemini):</strong> when you explicitly tap &ldquo;Analyze with AI Coach&rdquo;, our server transcodes your trimmed jump clip into a muted 10&nbsp;fps video and sends it ephemerally to Google&rsquo;s Gemini API (our paid AI provider) to identify the jump type and generate phase-by-phase feedback. When you open &ldquo;Evolution&rdquo;, only the structured text notes from your reviewed runs (dates, jump types, summaries, and cues &mdash; no video and no rider profile) are sent to Gemini to summarize progression. Clips are discarded right after review and are not sent with your name or profile. To enforce fair-use and abuse limits without user accounts, AI requests include a server-hashed anonymous installation identifier (from RevenueCat&rsquo;s anonymous App User ID) and short-lived rate-limit records; no raw personal identifiers are stored.</p>
   </section>
 
   <section class="legal-section">
@@ -88,7 +89,7 @@
   <section class="legal-section">
     <h2>Sharing</h2>
     <p>When you share a clip from RiderLens, you decide where it goes. Shared clips may carry a RiderLens watermark and a link to this site.</p>
-    <p>If you choose "Share link", that clip and a preview image are hosted at an unguessable web address so the person you send it to can watch it in a browser. The clip stays hosted until you ask us to remove it — email <a href="mailto:hello@riderlens.app">hello@riderlens.app</a> with the link and we delete it.</p>
+    <p>If you choose &ldquo;Share / QR&rdquo;, that clip, skeleton playback frames, and preview image are hosted at an unguessable web address on <code>s.riderlens.app</code> so the person you send it to can watch it in a browser or import a free offline copy into their RiderLens app. Including your rider name is off by default and strictly opt-in. Shared links stay hosted until you ask us to remove them &mdash; email <a href="mailto:hello@riderlens.app">hello@riderlens.app</a> with the link and we delete them.</p>
   </section>
 
   <section class="legal-section">

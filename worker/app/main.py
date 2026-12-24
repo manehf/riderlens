@@ -43,6 +43,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from .pose_engine import create_pose_engine
+from .guard import AI_GUARD, normalize_client_ip
 from .jump_coach import (
     EvolutionRequest,
     JumpCoachError,
@@ -122,6 +123,7 @@ logger = logging.getLogger("uvicorn.error")
 CAPTURE_JOB_LOCK = threading.Lock()
 CAPTURE_WAIT_LOCK = threading.Lock()
 CAPTURE_SUBMIT_LOCK = threading.Lock()
+COACH_SEMAPHORE = threading.Semaphore(2)
 CAPTURE_QUEUE = None
 MOTION_JOBS = MotionJobs()
 
@@ -347,6 +349,9 @@ GA4_ALLOWED_PARAMETERS = {
     "free_used",
     "free_limit",
     "free_remaining",
+    "ai_free_used",
+    "ai_free_limit",
+    "ai_free_remaining",
     "billing_stage",
     "billing_error_code",
 }
@@ -1385,6 +1390,7 @@ def analyze_regular_jump_upload(
     crop_preset: CropPreset = Form("full_side_view"),
     include_frames: bool = Form(False),
 ):
+    require_dev_ui()
     if not video.content_type or not video.content_type.startswith("video/"):
         raise HTTPException(status_code=415, detail="Upload a video file.")
 
@@ -1411,6 +1417,7 @@ def analyze_regular_jump_upload(
 
 @app.post("/jobs/{job_id}/analyze", response_model=AnalyzeResponse, dependencies=PROTECTED)
 def analyze(job_id: str, request: AnalyzeRequest):
+    require_dev_ui()
     if request.skill_type != "regular_jump":
         raise HTTPException(status_code=422, detail="Only regular_jump is implemented in the MVP worker.")
     if not os.path.exists(request.raw_video_path):
@@ -2452,6 +2459,7 @@ def capture_analyze(
     trim_start_seconds: float = Form(0),
     trim_end_seconds: float | None = Form(None),
 ):
+    require_dev_ui()
     if not video.content_type or not video.content_type.startswith("video/"):
         raise HTTPException(status_code=415, detail="Upload a video file.")
     if cv2 is None or mp is None or np is None:
@@ -2943,6 +2951,7 @@ def _remove_share_objects(bucket, paths: list[str]) -> None:
 
 @app.post("/share", dependencies=PROTECTED)
 def create_share(
+    request: Request,
     video: UploadFile | None = File(None),
     clean_video: UploadFile | None = File(None),
     skeleton_video: UploadFile | None = File(None),
@@ -2956,6 +2965,14 @@ def create_share(
     height_meters: float | None = Form(None),
     rider_name: str | None = Form(None),
 ):
+    share_ip = normalize_client_ip(request)
+    AI_GUARD.check_sliding_limit(
+        scope="share_ip_24h",
+        bucket_key=share_ip,
+        max_requests=int(os.getenv("RIDERLENS_SHARE_IP_DAILY", "40")),
+        window_seconds=86400,
+        detail="Daily share link limit reached from this connection. Try again tomorrow.",
+    )
     enriched = clean_video is not None
     if video is not None and enriched:
         raise HTTPException(status_code=422, detail="Send either video or clean_video, not both.")
@@ -3276,32 +3293,93 @@ def _render_share_page(share_id: str) -> HTMLResponse:
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
 
 
-@app.post("/coach/jump", dependencies=PROTECTED)
+@app.post("/coach/jump", dependencies=[Depends(require_client_key)])
 def coach_jump(
+    request: Request,
     video: UploadFile = File(...),
     user_intent: str | None = Form(None),
     skill_type: SkillType | None = Form(None),
+    x_riderlens_client_id: str | None = Header(None),
 ):
     """Run Gemini 10-FPS video review on a trimmed jump clip."""
+    client_hash = AI_GUARD.check_ai_access(
+        request=request,
+        endpoint="jump",
+        raw_client_id=x_riderlens_client_id,
+    )
     max_bytes = int(os.getenv("RIDERLENS_MAX_COACH_VIDEO_BYTES", str(32 * 1024 * 1024)))
     cleaned_intent = (user_intent or "").strip()[:32] or None
+    usage: dict = {}
     with tempfile.TemporaryDirectory(prefix="riderlens-coach-upload-") as temporary:
         video_path = FilePath(temporary) / "input.mp4"
         _save_share_upload(video, video_path, max_bytes, "Jump clip")
+        acquired = COACH_SEMAPHORE.acquire(timeout=20)
+        if not acquired:
+            raise HTTPException(
+                status_code=503,
+                detail="AI Jump Coach is busy right now. Try again in a moment.",
+            )
         try:
-            review = analyze_jump_video(video_path, user_intent=cleaned_intent, skill_type=skill_type)
+            review = analyze_jump_video(
+                video_path,
+                user_intent=cleaned_intent,
+                skill_type=skill_type,
+                usage_out=usage,
+            )
         except JumpCoachError as error:
             raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+        finally:
+            COACH_SEMAPHORE.release()
+    usd = AI_GUARD.record_ai_usage(
+        client_hash=client_hash,
+        endpoint="jump",
+        prompt_tokens=int(usage.get("promptTokens") or 0),
+        output_tokens=int(usage.get("outputTokens") or 0),
+    )
+    logger.info(
+        "coach_jump ok model=%s type=%s conf=%s prompt_tok=%s out_tok=%s est_usd=%.5f",
+        review.model,
+        review.jumpType,
+        review.confidence,
+        usage.get("promptTokens", 0),
+        usage.get("outputTokens", 0),
+        usd,
+    )
     return review.model_dump(exclude_none=True)
 
 
-@app.post("/coach/evolution", dependencies=PROTECTED)
-def coach_evolution(payload: EvolutionRequest):
+@app.post("/coach/evolution", dependencies=[Depends(require_client_key)])
+def coach_evolution(
+    request: Request,
+    payload: EvolutionRequest,
+    x_riderlens_client_id: str | None = Header(None),
+):
     """Synthesize progression trends across 2-15 chronological AI-reviewed runs."""
+    client_hash = AI_GUARD.check_ai_access(
+        request=request,
+        endpoint="evolution",
+        raw_client_id=x_riderlens_client_id,
+    )
+    usage: dict = {}
     try:
-        report = synthesize_evolution(payload)
+        report = synthesize_evolution(payload, usage_out=usage)
     except JumpCoachError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    usd = AI_GUARD.record_ai_usage(
+        client_hash=client_hash,
+        endpoint="evolution",
+        prompt_tokens=int(usage.get("promptTokens") or 0),
+        output_tokens=int(usage.get("outputTokens") or 0),
+    )
+    logger.info(
+        "coach_evolution ok model=%s trend=%s runs=%s prompt_tok=%s out_tok=%s est_usd=%.5f",
+        report.model,
+        report.trend,
+        report.runCount,
+        usage.get("promptTokens", 0),
+        usage.get("outputTokens", 0),
+        usd,
+    )
     return report.model_dump(exclude_none=True)
 
 

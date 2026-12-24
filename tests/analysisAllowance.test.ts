@@ -1,14 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canFreeRebuildRecord,
+  commitFreeAiCoach,
   commitFreeAnalysis,
+  commitProAiCoach,
   currentAllowanceMonth,
+  FREE_AI_COACH_LIMIT,
   FREE_ANALYSIS_LIMIT,
+  FREE_REBUILD_LIMIT_PER_RECORD,
+  getFreeAiCoachRemaining,
+  getFreeAiCoachUsed,
   getFreeAnalysesRemaining,
   getFreeAnalysesUsed,
+  getProAiCoachMonthlyRemaining,
+  getProAiCoachMonthlyUsed,
   hasUsefulPose,
+  isUsefulCoachReview,
   markFirstResultPaywallShown,
   normalizeFreeAnalysesUsed,
+  PRO_MONTHLY_AI_FAIR_USE_LIMIT,
   releaseFreeAnalysis,
   reserveFreeAnalysis
 } from "../src/services/analysisAllowance";
@@ -39,7 +50,7 @@ describe("analysis allowance", () => {
 
   it("reserves, commits, and releases credits idempotently without double-charging", () => {
     const r1 = reserveFreeAnalysis(undefined, "rec-1");
-    expect(r1).toEqual({ used: 0, reservedIds: ["rec-1"], firstResultPaywallShown: false });
+    expect(r1).toMatchObject({ used: 0, reservedIds: ["rec-1"], firstResultPaywallShown: false });
     expect(getFreeAnalysesRemaining(r1)).toBe(2);
 
     // Reserving the same record twice does not consume two credits.
@@ -47,7 +58,7 @@ describe("analysis allowance", () => {
 
     // Committing turns the reservation into confirmed spend.
     const c1 = commitFreeAnalysis(r1, "rec-1");
-    expect(c1).toEqual({ used: 1, reservedIds: [], firstResultPaywallShown: false });
+    expect(c1).toMatchObject({ used: 1, reservedIds: [], firstResultPaywallShown: false });
     expect(getFreeAnalysesRemaining(c1)).toBe(2);
 
     // Re-committing or releasing an already committed record is a no-op.
@@ -58,7 +69,7 @@ describe("analysis allowance", () => {
     const r2 = reserveFreeAnalysis(c1, "rec-2");
     expect(getFreeAnalysesRemaining(r2)).toBe(1);
     const released = releaseFreeAnalysis(r2, "rec-2");
-    expect(released).toEqual({ used: 1, reservedIds: [], firstResultPaywallShown: false });
+    expect(released).toMatchObject({ used: 1, reservedIds: [], firstResultPaywallShown: false });
     expect(getFreeAnalysesRemaining(released)).toBe(2);
   });
 
@@ -94,5 +105,41 @@ describe("analysis allowance", () => {
     expect(normalizeFreeAnalysesUsed(-1)).toBe(0);
     expect(normalizeFreeAnalysesUsed(2.9)).toBe(2);
     expect(getFreeAnalysesRemaining({ used: Number.NaN, reservedIds: [] })).toBe(FREE_ANALYSIS_LIMIT);
+  });
+
+  it("tracks lifetime free AI Jump Coach allowance and excludes unclear/no_jump reviews", () => {
+    expect(getFreeAiCoachRemaining(undefined)).toBe(FREE_AI_COACH_LIMIT);
+    expect(getFreeAiCoachUsed(undefined)).toBe(0);
+
+    const after1 = commitFreeAiCoach(undefined);
+    const after3 = commitFreeAiCoach(commitFreeAiCoach(after1));
+    expect(getFreeAiCoachUsed(after3)).toBe(3);
+    expect(getFreeAiCoachRemaining(after3)).toBe(0);
+
+    expect(isUsefulCoachReview({ jumpType: "straight_jump" })).toBe(true);
+    expect(isUsefulCoachReview({ jumpType: "crash" })).toBe(true);
+    expect(isUsefulCoachReview({ jumpType: "no_jump" })).toBe(false);
+    expect(isUsefulCoachReview({ jumpType: "unclear" })).toBe(false);
+  });
+
+  it("resets Pro monthly AI fair-use allowance on month rollover", () => {
+    const dec = new Date(2026, 11, 24);
+    const jan = new Date(2027, 0, 1);
+
+    const a1 = commitProAiCoach(undefined, dec);
+    expect(getProAiCoachMonthlyUsed(a1, dec)).toBe(1);
+    expect(getProAiCoachMonthlyRemaining(a1, dec)).toBe(PRO_MONTHLY_AI_FAIR_USE_LIMIT - 1);
+
+    // New month resets automatically.
+    expect(getProAiCoachMonthlyUsed(a1, jan)).toBe(0);
+    expect(getProAiCoachMonthlyRemaining(a1, jan)).toBe(PRO_MONTHLY_AI_FAIR_USE_LIMIT);
+  });
+
+  it("enforces free Rebuild limit only on ready local records and blocks shared records", () => {
+    expect(canFreeRebuildRecord({ status: "failed", rebuildCount: 5 })).toBe(true);
+    expect(canFreeRebuildRecord({ status: "ready", rebuildCount: 0 })).toBe(true);
+    expect(canFreeRebuildRecord({ status: "ready", rebuildCount: FREE_REBUILD_LIMIT_PER_RECORD - 1 })).toBe(true);
+    expect(canFreeRebuildRecord({ status: "ready", rebuildCount: FREE_REBUILD_LIMIT_PER_RECORD })).toBe(false);
+    expect(canFreeRebuildRecord({ status: "ready", origin: "shared", rebuildCount: 0 })).toBe(false);
   });
 });

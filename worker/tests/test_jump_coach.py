@@ -13,9 +13,12 @@ client = TestClient(main.app)
 
 
 @pytest.fixture(autouse=True)
-def reset_security(monkeypatch):
+def reset_security(monkeypatch, tmp_path):
     monkeypatch.delenv("RIDERLENS_CLIENT_KEY", raising=False)
+    monkeypatch.delenv("REVENUECAT_SECRET_API_KEY", raising=False)
+    monkeypatch.setenv("RIDERLENS_GUARD_DB_PATH", str(tmp_path / "guard.sqlite3"))
     main.RATE_BUCKETS.clear()
+    main.AI_GUARD.clear()
 
 
 def test_coach_jump_returns_503_when_gemini_not_configured(monkeypatch, tmp_path):
@@ -146,3 +149,50 @@ def test_coach_evolution_rejects_single_run():
         },
     )
     assert response.status_code == 422
+
+
+def test_coach_evolution_rejects_oversized_positive_strings():
+    response = client.post(
+        "/coach/evolution",
+        json={
+            "runs": [
+                {
+                    "date": "2026-12-10",
+                    "jumpType": "straight_jump",
+                    "summary": "Run 1.",
+                    "positives": ["x" * 1000],
+                    "nextFocus": "Keep centered.",
+                },
+                {
+                    "date": "2026-12-20",
+                    "jumpType": "straight_jump",
+                    "summary": "Run 2.",
+                    "positives": ["Good pop."],
+                    "nextFocus": "Spot landing.",
+                },
+            ]
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_coach_jump_rejects_video_longer_than_10_seconds(monkeypatch, tmp_path):
+    monkeypatch.setattr(jump_coach, "probe_video_duration_seconds", lambda _path: 25.0)
+
+    response = client.post(
+        "/coach/jump",
+        files={"video": ("long.mp4", b"raw-video", "video/mp4")},
+    )
+
+    assert response.status_code == 422
+    assert "too long" in response.json()["detail"].lower()
+
+
+def test_legacy_routes_return_404_when_dev_ui_disabled(monkeypatch):
+    monkeypatch.setattr(main, "DEV_UI_ENABLED", False)
+    r1 = client.post("/capture/analyze", files={"video": ("jump.mp4", b"x", "video/mp4")})
+    r2 = client.post("/analysis/regular-jump", files={"video": ("jump.mp4", b"x", "video/mp4")}, data={"session_id": "s1"})
+    r3 = client.post("/jobs/j1/analyze", json={"session_id": "s1", "raw_video_path": "/tmp/x.mp4"})
+    assert r1.status_code == 404
+    assert r2.status_code == 404
+    assert r3.status_code == 404

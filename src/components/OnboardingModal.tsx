@@ -164,7 +164,8 @@ export function OnboardingModal({
 
               <Card style={styles.summaryCard}>
                 <CheckRow text="Frame-by-frame skeleton breakdown up to 60 fps" />
-                <CheckRow text="Slow motion scrubbing & clean vs. skeleton toggle" />
+                <CheckRow text="AI Jump Coach phase cues & progression with Evolution" />
+                <CheckRow text="Compare runs side by side & share jumps via QR" />
                 <CheckRow text="Credits only count when a rider is clearly detected" />
               </Card>
             </View>
@@ -184,6 +185,9 @@ export function OnboardingModal({
               <Button variant="secondary" onPress={onCompleteFree}>
                 {`Continue with ${freeLimit} free analyses`}
               </Button>
+              <AppText size={11} color={tokens.textMuted} style={styles.fairUseCaption}>
+                AI features subject to fair use.
+              </AppText>
             </>
           ) : (
             <Button onPress={onCompleteFree} icon={ArrowRight}>
@@ -369,5 +373,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg
+  },
+  fairUseCaption: {
+    textAlign: "center"
   }
 });

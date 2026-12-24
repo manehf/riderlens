@@ -1,7 +1,8 @@
-import { AlertTriangle, Check, Edit3, RefreshCcw, Sparkles, Target } from "lucide-react-native";
+import { AlertTriangle, Check, Edit3, Lock, RefreshCcw, Sparkles, Target } from "lucide-react-native";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
 
+import { AiCoachLimitError } from "../hooks/useRiderLensMvp";
 import { CORRECTABLE_JUMP_TYPES, effectiveJumpType, JUMP_TYPE_LABELS } from "../services/jumpCoach";
 import { radius, spacing, tokens } from "../theme/tokens";
 import type { JumpCoachReview, JumpCoachType, JumpRecord } from "../types/domain";
@@ -9,8 +10,17 @@ import { AppText, Button, Card, Chip } from "./ui";
 
 type JumpCoachCardProps = {
   record: JumpRecord;
-  onRequestReview: (recordId: string, userIntent?: JumpCoachType) => Promise<JumpCoachReview>;
+  isPro?: boolean;
+  proAvailable?: boolean;
+  aiFreeRemaining?: number;
+  aiCoachBusy?: boolean;
+  onRequestReview: (
+    recordId: string,
+    userIntent?: JumpCoachType,
+    options?: { isCorrection?: boolean }
+  ) => Promise<JumpCoachReview>;
   onCorrectJumpType: (recordId: string, jumpType: JumpCoachType) => void;
+  onRequestUpgrade?: () => void;
 };
 
 const PHASE_LABELS: Record<string, string> = {
@@ -21,23 +31,51 @@ const PHASE_LABELS: Record<string, string> = {
   crash: "Impact"
 };
 
-export function JumpCoachCard({ record, onRequestReview, onCorrectJumpType }: JumpCoachCardProps) {
+export function JumpCoachCard({
+  record,
+  isPro = false,
+  proAvailable = false,
+  aiFreeRemaining = 3,
+  aiCoachBusy = false,
+  onRequestReview,
+  onCorrectJumpType,
+  onRequestUpgrade
+}: JumpCoachCardProps) {
   const [loading, setLoading] = useState(false);
   const [editingType, setEditingType] = useState(false);
 
   const review = record.coachReview;
   const activeType = effectiveJumpType(record);
   const userCorrected = Boolean(record.userJumpType && review && record.userJumpType !== review.jumpType);
+  const isFreePlan = proAvailable && !isPro;
+  const freePostRebuildAvailable = isFreePlan && !review && Boolean(record.coachPostRebuildRefreshEligible);
+  const freeCorrectionAvailable = isFreePlan && Boolean(review) && !record.coachCorrectionUsed;
+  const freeNeedsUpgradeToStart = isFreePlan && !freePostRebuildAvailable && aiFreeRemaining <= 0;
+  const freeNeedsUpgradeToReevaluate = isFreePlan && !freeCorrectionAvailable && aiFreeRemaining <= 0;
 
-  async function runCoach(intent?: JumpCoachType) {
-    if (loading) return;
+  async function runCoach(intent?: JumpCoachType, options?: { isCorrection?: boolean }) {
+    if (loading || aiCoachBusy) return;
+    if (!review && freeNeedsUpgradeToStart && onRequestUpgrade) {
+      onRequestUpgrade();
+      return;
+    }
+    if (options?.isCorrection && freeNeedsUpgradeToReevaluate && onRequestUpgrade) {
+      onRequestUpgrade();
+      return;
+    }
     setLoading(true);
     try {
-      await onRequestReview(record.id, intent);
+      await onRequestReview(record.id, intent, options);
       setEditingType(false);
     } catch (error) {
+      if (error instanceof AiCoachLimitError && error.reason === "paywall_required" && onRequestUpgrade) {
+        onRequestUpgrade();
+        return;
+      }
       Alert.alert(
-        "AI Coach unavailable",
+        error instanceof AiCoachLimitError && error.reason === "fair_use_limit"
+          ? "Monthly fair-use limit"
+          : "AI Coach unavailable",
         error instanceof Error ? error.message : "Could not review this jump right now."
       );
     } finally {
@@ -56,17 +94,30 @@ export function JumpCoachCard({ record, onRequestReview, onCorrectJumpType }: Ju
             </AppText>
             <Chip tone="neutral">Beta</Chip>
           </View>
+          {isFreePlan ? (
+            <AppText size={11} weight="semi" color={freeNeedsUpgradeToStart ? tokens.amber : tokens.textMuted}>
+              {freePostRebuildAvailable
+                ? "Free refresh"
+                : aiFreeRemaining === 1
+                  ? "1 free left"
+                  : `${aiFreeRemaining} free left`}
+            </AppText>
+          ) : null}
         </View>
         <AppText color={tokens.textMuted} size={13} style={styles.bodyText}>
           Identify the jump type, phase breakdown, and one practical cue for your next run.
         </AppText>
         <Button
           size="sm"
-          icon={loading ? undefined : Sparkles}
-          disabled={loading}
+          icon={loading ? undefined : freeNeedsUpgradeToStart ? Lock : Sparkles}
+          disabled={loading || aiCoachBusy}
           onPress={() => void runCoach(record.userJumpType)}
         >
-          {loading ? "Analyzing jump…" : "Analyze with AI Coach"}
+          {loading
+            ? "Analyzing jump…"
+            : freeNeedsUpgradeToStart
+              ? "Unlock AI Coach · 7 days free"
+              : "Analyze with AI Coach"}
         </Button>
         {loading ? (
           <View style={styles.loadingRow}>
@@ -75,7 +126,11 @@ export function JumpCoachCard({ record, onRequestReview, onCorrectJumpType }: Ju
               Reviewing frames at 10 fps…
             </AppText>
           </View>
-        ) : null}
+        ) : (
+          <AppText size={11} color={tokens.textMuted} style={styles.privacyNote}>
+            Uploads a muted 10 fps clip for ephemeral AI review.
+          </AppText>
+        )}
       </Card>
     );
   }
@@ -93,15 +148,17 @@ export function JumpCoachCard({ record, onRequestReview, onCorrectJumpType }: Ju
           </AppText>
         </View>
         <View style={styles.headerActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Re-analyze with AI Coach"
-            disabled={loading}
-            onPress={() => void runCoach(record.userJumpType)}
-            style={styles.correctBtn}
-          >
-            <RefreshCcw color={tokens.textMuted} size={12} strokeWidth={2.4} />
-          </Pressable>
+          {!isFreePlan ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Re-analyze with AI Coach"
+              disabled={loading || aiCoachBusy}
+              onPress={() => void runCoach(record.userJumpType)}
+              style={styles.correctBtn}
+            >
+              <RefreshCcw color={tokens.textMuted} size={12} strokeWidth={2.4} />
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Correct jump type"
@@ -149,11 +206,17 @@ export function JumpCoachCard({ record, onRequestReview, onCorrectJumpType }: Ju
             <Button
               size="sm"
               variant="secondary"
-              icon={RefreshCcw}
-              disabled={loading}
-              onPress={() => void runCoach(record.userJumpType)}
+              icon={freeNeedsUpgradeToReevaluate ? Lock : RefreshCcw}
+              disabled={loading || aiCoachBusy}
+              onPress={() => void runCoach(record.userJumpType, { isCorrection: true })}
             >
-              {loading ? "Re-evaluating…" : `Re-evaluate as ${JUMP_TYPE_LABELS[record.userJumpType]}`}
+              {loading
+                ? "Re-evaluating…"
+                : freeNeedsUpgradeToReevaluate
+                  ? "Upgrade to re-evaluate"
+                  : freeCorrectionAvailable
+                    ? `Re-evaluate as ${JUMP_TYPE_LABELS[record.userJumpType]} (free)`
+                    : `Re-evaluate as ${JUMP_TYPE_LABELS[record.userJumpType]}`}
             </Button>
           ) : null}
         </View>
@@ -289,6 +352,10 @@ const styles = StyleSheet.create({
   },
   bodyText: {
     lineHeight: 19
+  },
+  privacyNote: {
+    textAlign: "center",
+    lineHeight: 15
   },
   loadingRow: {
     flexDirection: "row",

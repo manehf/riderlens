@@ -9,20 +9,30 @@ import { demoGarage } from "../data/demoData";
 import { useProStatus } from "./useProStatus";
 import { createId } from "../services/analysis";
 import {
+  canFreeRebuildRecord,
+  commitFreeAiCoach,
   commitFreeAnalysis,
+  commitProAiCoach,
   currentAllowanceMonth,
+  FREE_AI_COACH_LIMIT,
   FREE_ANALYSIS_LIMIT,
+  getFreeAiCoachRemaining,
+  getFreeAiCoachUsed,
   getFreeAnalysesRemaining,
   getFreeAnalysesUsed,
+  getProAiCoachMonthlyRemaining,
   hasUsefulPose,
+  isUsefulCoachReview,
   loadFreeAllowance,
   markFirstResultPaywallShown,
   normalizeFreeAllowance,
+  PRO_MONTHLY_AI_FAIR_USE_LIMIT,
   releaseFreeAnalysis,
   reserveFreeAnalysis,
   saveFreeAllowance,
   type FreeAllowance
 } from "../services/analysisAllowance";
+import { getRiderLensClientId } from "../services/clientIdentity";
 import type { PaywallContext } from "../services/revenueCat";
 import {
   createEnrichedShareLink,
@@ -61,11 +71,11 @@ import {
   saveRecords
 } from "../services/recordStore";
 import { createSetupShareText } from "../services/setupShare";
-import { requestJumpCoachReview } from "../services/jumpCoach";
+import { requestEvolutionReport, requestJumpCoachReview } from "../services/jumpCoach";
 import { importSharedJumpFiles, type SharedJumpManifest } from "../services/sharedImport";
 import { loadOnboardingCompleted, saveOnboardingCompleted, shouldShowOnboarding } from "../services/onboarding";
 import { deleteLibraryVideo, persistVideoToLibrary } from "../services/videoLibrary";
-import type { GarageState, JumpCoachReview, JumpCoachType, JumpRecord, PermissionLevel, RiderProfile, SkillType, ToolMeasurement } from "../types/domain";
+import type { EvolutionReport, GarageState, JumpCoachReview, JumpCoachType, JumpRecord, PermissionLevel, RiderProfile, SkillType, ToolMeasurement } from "../types/domain";
 
 const STORAGE_KEY = "riderlens:mvp-state:v2";
 const AUTO_RETRY_INTERVAL_MS = 5_000;
@@ -89,6 +99,18 @@ export type PendingCapture = {
   reprocessRecordId?: string;
 };
 
+export class AiCoachLimitError extends Error {
+  readonly reason: "paywall_required" | "fair_use_limit" | "busy" | "cooldown";
+
+  constructor(reason: "paywall_required" | "fair_use_limit" | "busy" | "cooldown", message: string) {
+    super(message);
+    this.name = "AiCoachLimitError";
+    this.reason = reason;
+  }
+}
+
+const AI_REANALYZE_COOLDOWN_MS = 10_000;
+
 export type AnalysisAccess = {
   available: boolean;
   ready: boolean;
@@ -96,6 +118,12 @@ export type AnalysisAccess = {
   freeLimit: number;
   freeUsed: number;
   freeRemaining: number;
+  aiFreeLimit: number;
+  aiFreeUsed: number;
+  aiFreeRemaining: number;
+  proAiMonthlyLimit: number;
+  proAiMonthlyRemaining: number;
+  aiCoachBusy: boolean;
   firstResultPaywallShown: boolean;
   upgrade: (context?: PaywallContext) => Promise<boolean>;
   presentFirstResultPaywall: () => void;
@@ -133,7 +161,12 @@ export type RiderLensStore = {
   shareRecordLink: (record: JumpRecord) => Promise<void>;
   publishRecordShare: (record: JumpRecord, includeName: boolean) => Promise<string>;
   importSharedJump: (manifest: SharedJumpManifest, optionalTag?: string) => Promise<JumpRecord>;
-  reviewRecordWithAi: (recordId: string, userIntent?: JumpCoachType) => Promise<JumpCoachReview>;
+  reviewRecordWithAi: (
+    recordId: string,
+    userIntent?: JumpCoachType,
+    options?: { isCorrection?: boolean }
+  ) => Promise<JumpCoachReview>;
+  requestEvolutionWithAi: (tag: string | undefined, targetRecords: JumpRecord[]) => Promise<EvolutionReport>;
   setRecordJumpType: (recordId: string, jumpType: JumpCoachType) => void;
   uploadVideoFromLibrary: () => Promise<void>;
   showOnboarding: boolean;
@@ -160,12 +193,15 @@ export function useRiderLensMvp(): RiderLensStore {
   const [freeAllowance, setFreeAllowance] = useState<FreeAllowance | undefined>();
   const [onboardingCompleted, setOnboardingCompleted] = useState(true);
   const [hydrated, setHydrated] = useState(false);
+  const [aiCoachBusy, setAiCoachBusy] = useState(false);
   const recordsRef = useRef<JumpRecord[]>([]);
   const freeAllowanceRef = useRef<FreeAllowance | undefined>(undefined);
   const processingIdsRef = useRef<Set<string>>(new Set());
   const deletingIdsRef = useRef<Set<string>>(new Set());
   const analysisQueueRef = useRef(new SerialAnalysisQueue());
   const workerRetryAtRef = useRef(0);
+  const aiCoachInFlightRef = useRef(false);
+  const lastCoachAtByRecordRef = useRef<Map<string, number>>(new Map());
   // Keep queue decisions synchronous with every record mutation, including creation.
   const setRecords = useCallback((update: JumpRecord[] | ((current: JumpRecord[]) => JumpRecord[])) => {
     const next = typeof update === "function" ? update(recordsRef.current) : update;
@@ -272,7 +308,8 @@ export function useRiderLensMvp(): RiderLensStore {
   const reprocessRecord = useCallback(
     (recordId: string) => {
       const record = records.find((item) => item.id === recordId);
-      if (!record || record.status === "processing" || processingIdsRef.current.has(recordId)) return;
+      if (!record || record.origin === "shared" || record.status === "processing" || processingIdsRef.current.has(recordId)) return;
+      if (!pro.isPro && pro.available && !canFreeRebuildRecord(record)) return;
       const uri = record.sourceVideoUri;
       const seedDuration = record.sourceDurationSeconds ?? Math.max(record.windowEnd + 1, MIN_ANALYSIS_WINDOW_SECONDS + 1);
       const seedWindow = fitAnalysisWindow(record.windowStart, record.windowEnd, seedDuration);
@@ -285,7 +322,7 @@ export function useRiderLensMvp(): RiderLensStore {
         reprocessRecordId: record.id
       });
     },
-    [records]
+    [pro.available, pro.isPro, records]
   );
 
   const updatePendingWindow = useCallback(
@@ -556,13 +593,15 @@ export function useRiderLensMvp(): RiderLensStore {
         }
         // If this record never completed a usable analysis (e.g. previous failure
         // or no-pose released its credit), re-authorize and reserve a credit now.
-        if (existing.status !== "ready" && !existing.detailUri && !freeAllowanceRef.current?.reservedIds.includes(existing.id)) {
+        const rebuildingReadyRecord = existing.status === "ready";
+        if (!rebuildingReadyRecord && !existing.detailUri && !freeAllowanceRef.current?.reservedIds.includes(existing.id)) {
           const access = await authorizeNewAnalysis();
           if (!access) return false;
           if (access === "free") {
             await updateFreeAllowance((current) => reserveFreeAnalysis(current, existing.id));
           }
         }
+        const hadCoachReview = Boolean(existing.coachReview);
         const updated: JumpRecord = {
           ...existing,
           analysisAttemptId: createId("analysis"),
@@ -588,6 +627,8 @@ export function useRiderLensMvp(): RiderLensStore {
           shareId: undefined,
           shareDeleteToken: undefined,
           coachReview: undefined,
+          rebuildCount: rebuildingReadyRecord ? (existing.rebuildCount ?? 0) + 1 : existing.rebuildCount,
+          coachPostRebuildRefreshEligible: hadCoachReview ? true : existing.coachPostRebuildRefreshEligible,
           error: undefined
         };
         trackAnalysisEvent("analysis_started", updated.id, {
@@ -896,25 +937,146 @@ export function useRiderLensMvp(): RiderLensStore {
   );
 
   const reviewRecordWithAi = useCallback(
-    async (recordId: string, userIntent?: JumpCoachType): Promise<JumpCoachReview> => {
+    async (
+      recordId: string,
+      userIntent?: JumpCoachType,
+      options?: { isCorrection?: boolean }
+    ): Promise<JumpCoachReview> => {
       const record = recordsRef.current.find((item) => item.id === recordId);
       const videoUri = record?.clipUri ?? record?.skeletonClipUri;
       if (!record || !videoUri) {
         throw new Error("This jump does not have a processed video clip yet.");
       }
-      const review = await requestJumpCoachReview({
-        videoUri,
-        userIntent: userIntent ?? record.userJumpType,
-        skillType: record.skillType
-      });
-      updateRecord(recordId, (current) => ({
-        ...current,
-        coachReview: review,
-        userJumpType: userIntent ?? current.userJumpType
-      }));
-      return review;
+
+      if (aiCoachInFlightRef.current) {
+        throw new AiCoachLimitError(
+          "busy",
+          "Another AI Coach review is already running. Wait a moment for it to finish."
+        );
+      }
+
+      const isCorrection = Boolean(options?.isCorrection);
+      const isBlindReanalyze = Boolean(record.coachReview) && !isCorrection;
+      if (isBlindReanalyze) {
+        const lastAt = lastCoachAtByRecordRef.current.get(recordId) ?? 0;
+        const waitMs = AI_REANALYZE_COOLDOWN_MS - (Date.now() - lastAt);
+        if (waitMs > 0) {
+          throw new AiCoachLimitError(
+            "cooldown",
+            `Wait ${Math.ceil(waitMs / 1000)}s before re-analyzing the same clip.`
+          );
+        }
+      }
+
+      let entitled = pro.isPro;
+      if (pro.available && !pro.ready) {
+        entitled = await pro.refresh();
+      }
+
+      const isFreeCorrectionRetry =
+        !entitled && isCorrection && Boolean(record.coachReview) && !record.coachCorrectionUsed;
+      const isFreePostRebuildRefresh =
+        !entitled && !record.coachReview && Boolean(record.coachPostRebuildRefreshEligible);
+
+      if (entitled) {
+        if (getProAiCoachMonthlyRemaining(freeAllowanceRef.current) <= 0) {
+          throw new AiCoachLimitError(
+            "fair_use_limit",
+            "Monthly AI Coach fair-use limit reached — resets on the 1st of next month."
+          );
+        }
+      } else if (pro.available) {
+        if (isBlindReanalyze) {
+          throw new AiCoachLimitError(
+            "paywall_required",
+            "Upgrade to RiderLens Pro for unlimited AI Jump Coach re-analyses."
+          );
+        }
+        if (!isFreeCorrectionRetry && !isFreePostRebuildRefresh && getFreeAiCoachRemaining(freeAllowanceRef.current) <= 0) {
+          throw new AiCoachLimitError(
+            "paywall_required",
+            "You've used all 3 free AI Jump Coach reviews. Upgrade to RiderLens Pro to keep going."
+          );
+        }
+      }
+
+      aiCoachInFlightRef.current = true;
+      setAiCoachBusy(true);
+      try {
+        const clientId = await getRiderLensClientId();
+        const review = await requestJumpCoachReview({
+          videoUri,
+          userIntent: userIntent ?? record.userJumpType,
+          skillType: record.skillType,
+          clientId
+        });
+        lastCoachAtByRecordRef.current.set(recordId, Date.now());
+        updateRecord(recordId, (current) => ({
+          ...current,
+          coachReview: review,
+          userJumpType: userIntent ?? current.userJumpType,
+          coachCorrectionUsed: isCorrection ? true : current.coachCorrectionUsed,
+          coachPostRebuildRefreshEligible: false
+        }));
+
+        // Never deduct a Free AI credit on unclear / no_jump results.
+        if (entitled) {
+          await updateFreeAllowance((current) => commitProAiCoach(current));
+        } else if (
+          pro.available &&
+          !isFreeCorrectionRetry &&
+          !isFreePostRebuildRefresh &&
+          isUsefulCoachReview(review)
+        ) {
+          await updateFreeAllowance((current) => commitFreeAiCoach(current));
+        }
+        return review;
+      } finally {
+        aiCoachInFlightRef.current = false;
+        setAiCoachBusy(false);
+      }
     },
-    [updateRecord]
+    [pro.available, pro.isPro, pro.ready, pro.refresh, updateFreeAllowance, updateRecord]
+  );
+
+  const requestEvolutionWithAi = useCallback(
+    async (tag: string | undefined, targetRecords: JumpRecord[]): Promise<EvolutionReport> => {
+      if (aiCoachInFlightRef.current) {
+        throw new AiCoachLimitError(
+          "busy",
+          "Another AI Coach request is already running. Wait a moment for it to finish."
+        );
+      }
+
+      let entitled = pro.isPro;
+      if (pro.available && !pro.ready) {
+        entitled = await pro.refresh();
+      }
+      if (!entitled && pro.available) {
+        throw new AiCoachLimitError("paywall_required", "Evolution reports require RiderLens Pro.");
+      }
+      if (entitled && getProAiCoachMonthlyRemaining(freeAllowanceRef.current) <= 0) {
+        throw new AiCoachLimitError(
+          "fair_use_limit",
+          "Monthly AI Coach fair-use limit reached — resets on the 1st of next month."
+        );
+      }
+
+      aiCoachInFlightRef.current = true;
+      setAiCoachBusy(true);
+      try {
+        const clientId = await getRiderLensClientId();
+        const report = await requestEvolutionReport({ tag, records: targetRecords, clientId });
+        if (entitled) {
+          await updateFreeAllowance((current) => commitProAiCoach(current));
+        }
+        return report;
+      } finally {
+        aiCoachInFlightRef.current = false;
+        setAiCoachBusy(false);
+      }
+    },
+    [pro.available, pro.isPro, pro.ready, pro.refresh, updateFreeAllowance]
   );
 
   const setRecordJumpType = useCallback(
@@ -1144,12 +1306,18 @@ export function useRiderLensMvp(): RiderLensStore {
       freeLimit: FREE_ANALYSIS_LIMIT,
       freeUsed: getFreeAnalysesUsed(freeAllowance),
       freeRemaining: getFreeAnalysesRemaining(freeAllowance),
+      aiFreeLimit: FREE_AI_COACH_LIMIT,
+      aiFreeUsed: getFreeAiCoachUsed(freeAllowance),
+      aiFreeRemaining: getFreeAiCoachRemaining(freeAllowance),
+      proAiMonthlyLimit: PRO_MONTHLY_AI_FAIR_USE_LIMIT,
+      proAiMonthlyRemaining: getProAiCoachMonthlyRemaining(freeAllowance),
+      aiCoachBusy,
       firstResultPaywallShown: Boolean(freeAllowance?.firstResultPaywallShown),
       upgrade: pro.upgrade,
       presentFirstResultPaywall,
       restore: pro.restore
     }),
-    [freeAllowance, hydrated, presentFirstResultPaywall, pro.available, pro.isPro, pro.ready, pro.restore, pro.upgrade]
+    [aiCoachBusy, freeAllowance, hydrated, presentFirstResultPaywall, pro.available, pro.isPro, pro.ready, pro.restore, pro.upgrade]
   );
 
   return {
@@ -1177,6 +1345,7 @@ export function useRiderLensMvp(): RiderLensStore {
     publishRecordShare,
     importSharedJump,
     reviewRecordWithAi,
+    requestEvolutionWithAi,
     setRecordJumpType,
     uploadVideoFromLibrary,
     showOnboarding,

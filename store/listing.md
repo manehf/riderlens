@@ -44,18 +44,23 @@ Play Console / RevenueCat, not here.
 > **Built for gravity riding**
 > • Skeleton overlay on every frame — see hips, knees, and arms through
 > every move, from takeoff to landing
-> • Airtime and height estimates for jumps
+> • AI Jump Coach — identifies jump types, breaks down visible phases, and
+> gives one practical cue for your next run
+> • Compare two jumps side by side with synchronized playback and alignment
+> • Evolution — tracks how your technique improves across sessions
+> • Share clips or scannable QR codes so riding friends can import jumps free
 > • Frame-by-frame stepping and ¼-speed slow motion
-> • Your library of moments — tagged, searchable, on your phone
-> • Share clips with the skeleton burned in
+> • Your library of moments — tagged, searchable, offline on your phone
 >
 > **Private by design**
 > Your videos and records stay on your phone. Clips are uploaded only for
 > processing and deleted from our servers shortly after. No account needed.
 >
 > **Free and Pro**
-> Analyze 3 clips every month for free. RiderLens Pro unlocks unlimited
-> analyses.
+> Start with 3 free jump analyses and 3 free AI Jump Coach reviews. Side-by-side
+> Compare and importing friend QR jumps stay free. RiderLens Pro unlocks
+> unlimited jump analyses, AI Jump Coach, and Evolution tracking (AI features
+> subject to fair use; 7-day free trial on the annual plan).
 >
 > Ride within your limits. RiderLens shows what happened — it doesn't make
 > the send safe.
@@ -121,8 +126,10 @@ identity, no media attached).
 > runs on our server and takes roughly 20–60 seconds; the very first request
 > after idle may add ~20 seconds while the server wakes.
 >
-> **No account is needed.** The free tier includes 3 analyses per month;
-> RiderLens Pro (auto-renewable subscription) unlocks unlimited analyses.
+> **No account is needed.** The free tier includes 3 free jump analyses and
+> 3 free AI Jump Coach reviews; RiderLens Pro (auto-renewable subscription,
+> with a 7-day free trial on the annual plan) unlocks unlimited pose analyses,
+> AI Jump Coach, and Evolution tracking (AI features subject to fair use).
 > Restore Purchases is in Settings.
 >
 > Videos are uploaded only for processing and deleted from the server within

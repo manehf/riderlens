@@ -22,10 +22,12 @@ class WorkerServer(uvicorn.Server):
         try:
             await main.app(scope, receive, send)
         finally:
-            # Fly probes /health every minute. Count real requests through the
-            # last response chunk, including slow uploads and result downloads.
-            if scope["type"] == "http" and scope["path"] != "/health":
-                self.last_request = time.monotonic()
+            # Fly probes /health every minute, and stray bot 404 probes or
+            # /app/version checks shouldn't prevent scale-to-zero shutdown.
+            if scope["type"] == "http":
+                path = scope.get("path", "")
+                if path.startswith(("/capture", "/coach", "/share", "/s/", "/analytics", "/dev", "/analysis", "/jobs")):
+                    self.last_request = time.monotonic()
 
     def http_idle(self) -> bool:
         return (not self.server_state.tasks
