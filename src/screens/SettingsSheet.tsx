@@ -2,9 +2,9 @@ import Constants from "expo-constants";
 import * as Clipboard from "expo-clipboard";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
-import { Bike, Copy, Ruler, Sparkles, User, X } from "lucide-react-native";
+import { Bike, Copy, Ruler, Share2, Sparkles, User, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Alert, Image, Modal, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppText, Card, DisplayText, NumberText } from "../components/ui";
@@ -120,6 +120,16 @@ export function SettingsSheet({ store, visible, onClose }: SettingsSheetProps) {
     if (avatarUri) store.saveProfile({ avatarUri });
   }
 
+  async function shareApp() {
+    try {
+      await Share.share({
+        message: "Check out RiderLens — see your MTB jumps frame by frame: https://riderlens.app/#download"
+      });
+    } catch {
+      Alert.alert("Could not open share sheet");
+    }
+  }
+
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={styles.sheetRoot} edges={["top", "bottom"]}>
@@ -198,6 +208,32 @@ export function SettingsSheet({ store, visible, onClose }: SettingsSheetProps) {
               ) : null}
             </Card>
           ) : null}
+
+          <Card style={styles.section}>
+            <View style={styles.shareAppRow}>
+              <View style={styles.shareAppIcon}>
+                <Share2 color={tokens.green} size={17} strokeWidth={2.4} />
+              </View>
+              <View style={styles.shareAppCopy}>
+                <AppText weight="bold" size={14}>
+                  Share RiderLens
+                </AppText>
+                <AppText color={tokens.textMuted} size={12}>
+                  Send the app link to a riding friend.
+                </AppText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Share RiderLens"
+                onPress={() => void shareApp()}
+                style={({ pressed }) => [styles.shareAppButton, pressed && styles.shareAppButtonPressed]}
+              >
+                <AppText weight="bold" size={13} color={tokens.text}>
+                  Share
+                </AppText>
+              </Pressable>
+            </View>
+          </Card>
 
           <Card style={styles.section}>
             <View style={styles.sectionHeader}>
@@ -581,5 +617,35 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: radius.sm,
     backgroundColor: tokens.surfaceMuted
+  },
+  shareAppRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md
+  },
+  shareAppIcon: {
+    width: 38,
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.sm,
+    backgroundColor: tokens.electricSoft
+  },
+  shareAppCopy: {
+    flex: 1,
+    gap: 2
+  },
+  shareAppButton: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: tokens.border,
+    backgroundColor: tokens.surfaceMuted
+  },
+  shareAppButtonPressed: {
+    opacity: 0.78
   }
 });

@@ -60,6 +60,7 @@ import {
   saveRecords
 } from "../services/recordStore";
 import { createSetupShareText } from "../services/setupShare";
+import { loadOnboardingCompleted, saveOnboardingCompleted, shouldShowOnboarding } from "../services/onboarding";
 import { deleteLibraryVideo, persistVideoToLibrary } from "../services/videoLibrary";
 import type { GarageState, JumpRecord, PermissionLevel, RiderProfile, SkillType, ToolMeasurement } from "../types/domain";
 
@@ -128,6 +129,8 @@ export type RiderLensStore = {
   exportRecordVideo: (record: JumpRecord, preferSkeleton?: boolean) => Promise<void>;
   shareRecordLink: (record: JumpRecord) => Promise<void>;
   uploadVideoFromLibrary: () => Promise<void>;
+  showOnboarding: boolean;
+  completeOnboarding: () => void;
   analysisAccess: AnalysisAccess;
   garage: GarageState;
   shareSetupSheet: (permission?: PermissionLevel) => Promise<void>;
@@ -148,6 +151,7 @@ export function useRiderLensMvp(): RiderLensStore {
   const [selectedSkill, setSelectedSkill] = useState<SkillType>("regular_jump");
   const [pendingCapture, setPendingCapture] = useState<PendingCapture | undefined>();
   const [freeAllowance, setFreeAllowance] = useState<FreeAllowance | undefined>();
+  const [onboardingCompleted, setOnboardingCompleted] = useState(true);
   const [hydrated, setHydrated] = useState(false);
   const recordsRef = useRef<JumpRecord[]>([]);
   const freeAllowanceRef = useRef<FreeAllowance | undefined>(undefined);
@@ -170,9 +174,10 @@ export function useRiderLensMvp(): RiderLensStore {
       AsyncStorage.getItem("riderlens:mvp-state:v1").catch(() => null),
       loadRecords(),
       loadFreeAllowance(),
-      loadRecordDeletions()
+      loadRecordDeletions(),
+      loadOnboardingCompleted()
     ])
-      .then(([raw, legacyRaw, storedRecords, storedAllowance, deletions]) => {
+      .then(([raw, legacyRaw, storedRecords, storedAllowance, deletions, storedOnboardingCompleted]) => {
         if (raw) {
           const parsed = JSON.parse(raw) as PersistedState;
           if (parsed.garage) setGarage(parsed.garage);
@@ -204,6 +209,7 @@ export function useRiderLensMvp(): RiderLensStore {
         ) {
           void saveFreeAllowance(cleanedAllowance).catch(() => undefined);
         }
+        setOnboardingCompleted(storedOnboardingCompleted);
         setHydrated(true);
       })
       .catch((error) => {
@@ -996,6 +1002,17 @@ export function useRiderLensMvp(): RiderLensStore {
     []
   );
 
+  const completeOnboarding = useCallback(() => {
+    setOnboardingCompleted(true);
+    void saveOnboardingCompleted().catch(() => undefined);
+  }, []);
+
+  const showOnboarding = shouldShowOnboarding({
+    hydrated,
+    completed: onboardingCompleted,
+    recordCount: records.length
+  });
+
   const presentFirstResultPaywall = useCallback(() => {
     if (!hydrated || !pro.available || !pro.ready || pro.isPro) return;
     if (freeAllowanceRef.current?.firstResultPaywallShown) return;
@@ -1048,6 +1065,8 @@ export function useRiderLensMvp(): RiderLensStore {
     exportRecordVideo,
     shareRecordLink,
     uploadVideoFromLibrary,
+    showOnboarding,
+    completeOnboarding,
     analysisAccess,
     garage,
     shareSetupSheet,

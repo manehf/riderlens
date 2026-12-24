@@ -41,6 +41,10 @@ describe("paywall measurement", () => {
     const firstResult = harness("CANCELLED", false);
     await firstResult.open({ paywall_source: "first_result", free_remaining: 2, free_limit: 3 });
     expect(firstResult.track.mock.calls.map(([name]) => name)).toEqual(["paywall_requested", "paywall_result"]);
+
+    const onboarding = harness("CANCELLED", false);
+    await onboarding.open({ paywall_source: "onboarding", free_remaining: 3, free_limit: 3 });
+    expect(onboarding.track.mock.calls.map(([name]) => name)).toEqual(["paywall_requested", "paywall_result"]);
   });
 
   it("does not infer Pro just because restore returned a result", async () => {

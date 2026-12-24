@@ -1,7 +1,7 @@
 import type { BillingEventName } from "./capture";
 
 export type PaywallContext = {
-  paywall_source: "free_limit" | "monthly_limit" | "settings" | "header_badge" | "first_result";
+  paywall_source: "free_limit" | "monthly_limit" | "settings" | "header_badge" | "first_result" | "onboarding";
   allowance_month?: string;
   free_used?: number;
   free_limit?: number;

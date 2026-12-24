@@ -14,12 +14,13 @@ import * as Sentry from "@sentry/react-native";
 import Constants from "expo-constants";
 import { Plus } from "lucide-react-native";
 import * as ScreenOrientation from "expo-screen-orientation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, Platform, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 
 import { AppUpdatePrompt } from "./src/components/AppUpdatePrompt";
+import { OnboardingModal } from "./src/components/OnboardingModal";
 import { AppText, Screen } from "./src/components/ui";
 import { useRiderLensMvp } from "./src/hooks/useRiderLensMvp";
 import { checkForAppUpdate, dismissAppUpdate } from "./src/services/appUpdate";
@@ -57,6 +58,33 @@ function App() {
   // "camera" = jump straight into recording when the sheet opens.
   const [captureIntent, setCaptureIntent] = useState<"camera" | undefined>();
   const store = useRiderLensMvp();
+  const onboardingPaywallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (onboardingPaywallTimerRef.current) {
+        clearTimeout(onboardingPaywallTimerRef.current);
+      }
+    };
+  }, []);
+
+  function handleOnboardingTrial() {
+    store.completeOnboarding();
+    if (onboardingPaywallTimerRef.current) {
+      clearTimeout(onboardingPaywallTimerRef.current);
+    }
+    // Wait for iOS to finish dismissing the fullScreen onboarding modal before
+    // presenting RevenueCat's native modal paywall.
+    onboardingPaywallTimerRef.current = setTimeout(() => {
+      onboardingPaywallTimerRef.current = null;
+      void store.analysisAccess.upgrade({
+        paywall_source: "onboarding",
+        free_used: store.analysisAccess.freeUsed,
+        free_limit: store.analysisAccess.freeLimit,
+        free_remaining: store.analysisAccess.freeRemaining
+      });
+    }, 350);
+  }
 
   useEffect(() => {
     const resolvedPlatform =
@@ -156,6 +184,14 @@ function App() {
             </Pressable>
           </View>
           <CaptureSheet store={store} visible={captureOpen} onClose={() => setCaptureOpen(false)} />
+          <OnboardingModal
+            visible={store.showOnboarding}
+            proAvailable={store.analysisAccess.available}
+            isPro={store.analysisAccess.isPro}
+            freeLimit={store.analysisAccess.freeLimit}
+            onCompleteFree={store.completeOnboarding}
+            onCompleteWithTrial={handleOnboardingTrial}
+          />
           <AppUpdatePrompt notice={appUpdate} onDismiss={dismissUpdatePrompt} />
         </Screen>
       </SafeAreaView>
