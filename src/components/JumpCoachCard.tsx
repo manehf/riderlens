@@ -92,17 +92,28 @@ export function JumpCoachCard({ record, onRequestReview, onCorrectJumpType }: Ju
             AI Jump Coach
           </AppText>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Correct jump type"
-          onPress={() => setEditingType((current) => !current)}
-          style={styles.correctBtn}
-        >
-          <Edit3 color={tokens.textMuted} size={12} strokeWidth={2.4} />
-          <AppText size={11} weight="bold" color={tokens.textMuted}>
-            {editingType ? "Done" : "Correct type"}
-          </AppText>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Re-analyze with AI Coach"
+            disabled={loading}
+            onPress={() => void runCoach(record.userJumpType)}
+            style={styles.correctBtn}
+          >
+            <RefreshCcw color={tokens.textMuted} size={12} strokeWidth={2.4} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Correct jump type"
+            onPress={() => setEditingType((current) => !current)}
+            style={styles.correctBtn}
+          >
+            <Edit3 color={tokens.textMuted} size={12} strokeWidth={2.4} />
+            <AppText size={11} weight="bold" color={tokens.textMuted}>
+              {editingType ? "Done" : "Correct type"}
+            </AppText>
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.chipRow}>
@@ -221,6 +232,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6
   },
   correctBtn: {
     flexDirection: "row",

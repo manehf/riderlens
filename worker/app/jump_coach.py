@@ -339,7 +339,10 @@ def analyze_jump_video(
             "inlineData": {
                 "mimeType": "video/mp4",
                 "data": base64.b64encode(video_bytes).decode("ascii"),
-            }
+            },
+            # Gemini defaults to 1 FPS unless videoMetadata.fps is explicitly set,
+            # which misses short 0.5-1.0s MTB jumps.
+            "videoMetadata": {"fps": 10},
         },
         {"text": "\n".join(prompt_lines)},
     ]

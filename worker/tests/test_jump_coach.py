@@ -78,6 +78,7 @@ def test_coach_jump_parses_structured_review_and_passes_user_intent(monkeypatch)
     assert body["confidence"] == "medium"
     assert body["model"] == "gemini-3.8-flash"
     assert len(body["phases"]) == 2
+    assert captured["parts"][0]["videoMetadata"] == {"fps": 10}
     assert "scrub" in captured["parts"][1]["text"]
 
 
