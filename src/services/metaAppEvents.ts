@@ -1,5 +1,5 @@
 import Constants from "expo-constants";
-import { Platform } from "react-native";
+import { NativeModules, Platform } from "react-native";
 
 type MetaSdk = typeof import("react-native-fbsdk-next");
 type TrackingTransparency = typeof import("expo-tracking-transparency");
@@ -11,6 +11,7 @@ let initialization: Promise<void> | undefined;
 
 function loadMetaSdk(): MetaSdk | null {
   if (isExpoGo || (Platform.OS !== "ios" && Platform.OS !== "android")) return null;
+  if (!NativeModules?.FBSettings) return null;
   try {
     // The SDK contains native code and is intentionally unavailable in Expo Go.
     // eslint-disable-next-line @typescript-eslint/no-var-requires
