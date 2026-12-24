@@ -384,12 +384,19 @@ function nativeTransferOutcome(snapshot: TransferSnapshot): never {
   throw error;
 }
 
-/** Publish an explicitly shared clip and return its public page URL. */
+export type ShareLinkResult = {
+  shareUrl: string;
+  shareId?: string;
+  deleteToken?: string;
+};
+
+/** Publish an explicitly shared clip and return its public page URL plus
+ * revocation metadata. `sharedByName` is opt-in and never sent unless provided. */
 export async function createShareLink(
   videoUri: string,
   airtimeSeconds?: number,
-  riderName?: string
-): Promise<string> {
+  sharedByName?: string
+): Promise<ShareLinkResult> {
   const workerUrl = await resolveWorkerUrl();
   if (!workerUrl) {
     throw new Error("Could not reach the share service. Check your connection and retry.");
@@ -399,8 +406,8 @@ export async function createShareLink(
   if (airtimeSeconds) {
     formData.append("airtime_seconds", String(airtimeSeconds));
   }
-  if (riderName?.trim()) {
-    formData.append("rider_name", riderName.trim());
+  if (sharedByName?.trim()) {
+    formData.append("shared_by_name", sharedByName.trim());
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120000);
@@ -414,11 +421,19 @@ export async function createShareLink(
     if (!response.ok) {
       throw new WorkerResponseError(await readDetail(response), response.status);
     }
-    const payload = (await response.json()) as { shareUrl?: string };
+    const payload = (await response.json()) as {
+      id?: string;
+      shareUrl?: string;
+      deleteToken?: string;
+    };
     if (!payload.shareUrl) {
       throw new Error("The share service returned no link.");
     }
-    return payload.shareUrl;
+    return {
+      shareUrl: payload.shareUrl,
+      shareId: typeof payload.id === "string" ? payload.id : undefined,
+      deleteToken: typeof payload.deleteToken === "string" ? payload.deleteToken : undefined
+    };
   } finally {
     clearTimeout(timeout);
   }

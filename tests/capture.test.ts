@@ -119,4 +119,31 @@ describe("capture API compatibility and recovery", () => {
     await vi.advanceTimersByTimeAsync(30_001);
     expect(await result).toMatchObject({ failureStage: "result_recovery", retryable: true });
   });
+
+  it("publishes anonymous shares without sending a rider name and returns revocation metadata", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ ok: true }))
+      .mockResolvedValueOnce(json({ id: "share12345678", shareUrl: "https://s.riderlens.app/share12345678", deleteToken: "del-token-xyz" }));
+    const { createShareLink } = await import("../src/services/capture");
+    const published = await createShareLink("file:///clip.mp4", 0.72);
+    expect(published).toEqual({
+      shareUrl: "https://s.riderlens.app/share12345678",
+      shareId: "share12345678",
+      deleteToken: "del-token-xyz"
+    });
+    const formData = fetchMock.mock.calls[1][1].body as FormData;
+    expect(formData.get("rider_name")).toBeNull();
+    expect(formData.get("shared_by_name")).toBeNull();
+  });
+
+  it("includes shared_by_name only when explicitly opted in", async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ ok: true }))
+      .mockResolvedValueOnce(json({ id: "share99999999", shareUrl: "https://s.riderlens.app/share99999999", deleteToken: "del-token-abc" }));
+    const { createShareLink } = await import("../src/services/capture");
+    await createShareLink("file:///clip.mp4", undefined, "  Antonio  ");
+    const formData = fetchMock.mock.calls[1][1].body as FormData;
+    expect(formData.get("shared_by_name")).toBe("Antonio");
+    expect(formData.get("rider_name")).toBeNull();
+  });
 });

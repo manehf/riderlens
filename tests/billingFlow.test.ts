@@ -29,6 +29,20 @@ describe("paywall measurement", () => {
     expect(contexts[2]).toMatchObject({ paywall_result: "purchased", has_pro: true, free_remaining: 0 });
   });
 
+  it("also emits allowance_blocked for free_limit and skips it for header_badge or first_result", async () => {
+    const blocked = harness("CANCELLED", false);
+    await blocked.open({ paywall_source: "free_limit", free_remaining: 0, free_limit: 3 });
+    expect(blocked.track.mock.calls.map(([name]) => name)).toEqual(["allowance_blocked", "paywall_requested", "paywall_result"]);
+
+    const badge = harness("CANCELLED", false);
+    await badge.open({ paywall_source: "header_badge", free_remaining: 2, free_limit: 3 });
+    expect(badge.track.mock.calls.map(([name]) => name)).toEqual(["paywall_requested", "paywall_result"]);
+
+    const firstResult = harness("CANCELLED", false);
+    await firstResult.open({ paywall_source: "first_result", free_remaining: 2, free_limit: 3 });
+    expect(firstResult.track.mock.calls.map(([name]) => name)).toEqual(["paywall_requested", "paywall_result"]);
+  });
+
   it("does not infer Pro just because restore returned a result", async () => {
     expect(await harness("RESTORED", false).open()).toBe(false);
   });

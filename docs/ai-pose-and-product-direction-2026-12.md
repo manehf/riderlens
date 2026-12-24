@@ -1,7 +1,7 @@
 # RiderLens — Decisões Técnicas (IA vs RTMPose) e Direção de Produto
 
-Data: 23 de dezembro de 2026  
-Referência Git: `main` (`6c14441`), branch arquivado `exp/pose-recovery` (`2bbefc2`)
+Data: 24 de dezembro de 2026  
+Referência Git: `main` (worker v49 + preparação mobile `1.0.6`), branch arquivado `exp/pose-recovery` (`2bbefc2`)
 
 Este documento consolida o que foi publicado no worker em dezembro de 2026, os resultados dos benchmarks de pose e análise de saltos com IA, e o plano de produto para o próximo ciclo.
 
@@ -54,13 +54,19 @@ Artefactos locais (ignorados pelo Git):
 
 Um chat de IA genérico analisa um vídeo isolado e esquece-o. O valor defensável do RiderLens é ser a **memória visual de treino do ciclista**, combinando esqueleto local, organização por salto, comparação visual e acompanhamento longitudinal.
 
-### 3.1. Prioridades P0 (confiança e base antes de promover nova versão móvel)
-1. **Reserva de créditos gratuitos**: reservar ao submeter e só descontar quando chega um resultado útil; libertar em falha definitiva ou qualidade insuficiente.
-2. **Deteção de análises sem pose útil**: não marcar como sucesso (`ready`) nem consumir crédito quando o worker não deteta o ciclista numa percentagem mínima útil de frames.
-3. **Privacidade nas partilhas**: não enviar `rider_name` sem consentimento explícito (alinhar com política), confirmar antes de publicar o link público, guardar `deleteToken` para revogação e invalidar `shareUrl` após reprocessamento.
-4. **Alinhar promessas comerciais**: site e lojas devem refletir exatamente o que está ativo na app (evitar prometer altura automática enquanto não for fiável em câmara lenta).
+### 3.1. Prioridades P0 + Paywall (lançamento live + build `1.0.6`)
+- **Já publicado ao vivo (23 dez. 2026, sem rebuild)**:
+  - **Free Trial de 7 dias** ativo no plano anual na App Store (`riderlens.pro.annual`) e na Google Play (`riderlens_pro_v1:annual` → `annual-free-trial-7d`), mantendo preços base (`$24.99/ano` US · `€29.99/ano` UE).
+  - Nova paywall **`RiderLens Pro - 7 Day Trial (v2)`** publicada como *Current* (`pro_trial_v2`) com imagem hero original renderizada pelo RTMPose (`marketing/paywall/paywall-hero-clean.jpg`) e CTA `Start 7-day free trial`.
+- **Implementado no código para a build `1.0.6` (185/185 testes + `tsc` a verde)**:
+  1. **Reserva de créditos + 3 análises grátis totais**: migração `v2 → v3` com reserva ao submeter, confirmação apenas com pose útil (`hasUsefulPose`) e libertação automática em falha definitiva, vídeo sem ciclista ou eliminação antes de concluir.
+  2. **Exposição da paywall**: pill `3 left · Pro` / `PRO` no cabeçalho da Home, cartão `RiderLens Pro` no topo de Settings, `Support ID` numa só linha (`••••150950`, copiando o ID completo) e paywall dispensável 1× após fechar o 1.º salto analisado.
+  3. **Privacidade nas partilhas**: confirmação explícita antes de publicar link público, envio de nome apenas por opt-in (`shared_by_name`), persistência local de `shareId` + `shareDeleteToken` e limpeza do link ao fazer `Rebuild`.
+  4. **Splash Android 12+**: `android.image: "./assets/adaptive-icon.png"` (`#bcfa18`) em `app.json` para eliminar o recorte circular do texto.
+- **Pendente operacional**: ligar Google RTDN no RevenueCat (Android) e alinhar texto do site/lojas sobre *airtime*/altura.
 
-### 3.2. Prioridades P1 (diferenciação e retenção)
+### 3.2. Prioridades P1 (diferenciação e retenção — `1.0.7` / `1.1`)
+0. **Onboarding leve de 3 passos (sem formulários de medidas corporais)**: *1. Ver esqueleto em ação → 2. Como filmar de lado → 3. Trial de 7 dias / Continuar com 3 grátis*. (Medidas como *arm span* ficam opcionais em Settings; para altura 2D, braços/pernas sofrem *foreshortening* e *panning* vertical, pelo que tempo de voo em velocidade real continua a ser mais fiável.)
 1. **Avaliação IA do salto + tipo de salto** (Gemini MP4 a 10 FPS):
    - **Auto-detect** por defeito (mantendo simplicidade *capture-first*), com **correção opcional em 1 toque** (*"Isto era um scrub"*).
    - **Taxonomia inicial segura**: `straight_jump`, `absorption`, `drop`, `bunnyhop`, `crash`, `no_jump`, `style_or_off_plane` (sugerindo `whip`/`scrub`/`tabletop` apenas quando o ângulo permite, com **abstenção honesta** em vista puramente lateral para não confundir manobra intencional com erro).

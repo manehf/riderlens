@@ -184,8 +184,11 @@ export type JumpRecord = {
   tags?: string[];
   /** Present when the AI events describe a takeoff→landing flight. */
   flight?: FlightEstimate;
-  /** Public share-page URL, set the first time the rider shares a link. */
+  /** Public share-page URL, set the first time the rider confirms publishing. */
   shareUrl?: string;
+  /** Worker share identifier + revocation token kept locally for future unpublishing. */
+  shareId?: string;
+  shareDeleteToken?: string;
   error?: string;
 };
 

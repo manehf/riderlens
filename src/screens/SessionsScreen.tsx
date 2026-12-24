@@ -1,5 +1,5 @@
-import { FileVideo, Settings, X } from "lucide-react-native";
-import { useMemo, useRef, useState } from "react";
+import { FileVideo, Settings, Sparkles, X } from "lucide-react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -65,20 +65,71 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
 
   const openRecord = store.records.find((record) => record.id === openRecordId);
   const showFilters = tags.length > 0;
+  const pro = store.analysisAccess;
+  const firstResultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
+    },
+    []
+  );
+
+  function closeOpenRecord() {
+    const viewedReady = openRecord?.status === "ready";
+    setOpenRecordId(undefined);
+    if (viewedReady && pro.available && pro.ready && !pro.isPro && !pro.firstResultPaywallShown) {
+      if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
+      // Let iOS finish dismissing the pageSheet modal before presenting the native paywall.
+      firstResultTimerRef.current = setTimeout(() => {
+        pro.presentFirstResultPaywall();
+      }, 350);
+    }
+  }
 
   return (
     <View style={styles.root}>
       <BrandHeader
         subtitle="Film it. Frame it. Understand it."
         action={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            onPress={() => setSettingsOpen(true)}
-            style={styles.settingsButton}
-          >
-            <Settings color={tokens.text} size={20} strokeWidth={2.2} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            {pro.available ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={pro.isPro ? "RiderLens Pro active" : "Upgrade to RiderLens Pro"}
+                onPress={() => {
+                  if (pro.isPro) {
+                    setSettingsOpen(true);
+                    return;
+                  }
+                  void pro.upgrade({
+                    paywall_source: "header_badge",
+                    free_used: pro.freeUsed,
+                    free_limit: pro.freeLimit,
+                    free_remaining: pro.freeRemaining
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.proBadge,
+                  pro.isPro ? styles.proBadgeActive : styles.proBadgeFree,
+                  pressed && styles.headerActionPressed
+                ]}
+              >
+                <Sparkles color={pro.isPro ? tokens.electric : tokens.graphite} size={13} strokeWidth={2.5} />
+                <AppText weight="bold" size={12} color={pro.isPro ? tokens.electric : tokens.graphite} numberOfLines={1}>
+                  {pro.isPro ? "PRO" : pro.freeRemaining > 0 ? `${pro.freeRemaining} left · Pro` : "Start trial"}
+                </AppText>
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              onPress={() => setSettingsOpen(true)}
+              style={({ pressed }) => [styles.settingsButton, pressed && styles.headerActionPressed]}
+            >
+              <Settings color={tokens.text} size={20} strokeWidth={2.2} />
+            </Pressable>
+          </View>
         }
       />
       {/* Virtualized grid: only visible posters are mounted, so the library
@@ -135,7 +186,7 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
         animationType="slide"
         presentationStyle="pageSheet"
         supportedOrientations={["portrait"]}
-        onRequestClose={() => setOpenRecordId(undefined)}
+        onRequestClose={closeOpenRecord}
       >
         {openRecord ? (
           <SafeAreaView style={styles.sheetRoot} edges={["top", "bottom"]}>
@@ -153,7 +204,7 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close record"
-                onPress={() => setOpenRecordId(undefined)}
+                onPress={closeOpenRecord}
                 style={styles.sheetClose}
               >
                 <X color={tokens.text} size={20} strokeWidth={2.4} />
@@ -255,6 +306,28 @@ function PosterCell({ record, onPress }: { record: JumpRecord; onPress: () => vo
 const styles = StyleSheet.create({
   root: {
     flex: 1
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs
+  },
+  headerActionPressed: {
+    opacity: 0.8
+  },
+  proBadge: {
+    minHeight: 34,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: radius.pill,
+    paddingHorizontal: 11
+  },
+  proBadgeFree: {
+    backgroundColor: tokens.electric
+  },
+  proBadgeActive: {
+    backgroundColor: tokens.graphite
   },
   settingsButton: {
     width: 40,

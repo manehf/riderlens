@@ -383,7 +383,7 @@ function WindowStep({
                 {analysisAccess.freeRemaining}
               </NumberText>
               <AppText size={12} weight="semi" color={tokens.textMuted}>
-                {analysisAccess.freeRemaining === 1 ? "free analysis left this month" : "free analyses left this month"}
+                {analysisAccess.freeRemaining === 1 ? "free analysis left" : "free analyses left"}
               </AppText>
             </>
           )}

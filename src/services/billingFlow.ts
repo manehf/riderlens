@@ -1,7 +1,7 @@
 import type { BillingEventName } from "./capture";
 
 export type PaywallContext = {
-  paywall_source: "monthly_limit" | "settings";
+  paywall_source: "free_limit" | "monthly_limit" | "settings" | "header_badge" | "first_result";
   allowance_month?: string;
   free_used?: number;
   free_limit?: number;
@@ -30,7 +30,9 @@ export function createPaywallPresenter(deps: Dependencies) {
     };
     // Start on the next microtask so even a reentrant call shares this promise.
     active = Promise.resolve().then(async () => {
-      if (context.paywall_source === "monthly_limit") deps.track("allowance_blocked", parameters);
+      if (context.paywall_source === "monthly_limit" || context.paywall_source === "free_limit") {
+        deps.track("allowance_blocked", parameters);
+      }
       deps.track("paywall_requested", parameters);
       let result: string;
       let reported = false;

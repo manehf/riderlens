@@ -69,6 +69,13 @@ async function pickAvatar(previousUri?: string): Promise<string | undefined> {
   return target;
 }
 
+/** Shorten long anonymous IDs for single-line display; Copy still copies the full value. */
+function formatSupportIdPreview(appUserId: string): string {
+  const trimmed = appUserId.trim();
+  if (trimmed.length <= 12) return trimmed;
+  return `••••${trimmed.slice(-6)}`;
+}
+
 export function SettingsSheet({ store, visible, onClose }: SettingsSheetProps) {
   const { profile } = store;
   const version = Constants.expoConfig?.version ?? "dev";
@@ -132,6 +139,66 @@ export function SettingsSheet({ store, visible, onClose }: SettingsSheetProps) {
           scrollEventThrottle={32}
           onScroll={keyboardNudge.onScroll}
         >
+          {pro.available ? (
+            <Card style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Sparkles color={tokens.green} size={16} strokeWidth={2.4} />
+                <AppText weight="bold">RiderLens Pro</AppText>
+                <View style={styles.proSpacer} />
+                <AppText weight="bold" size={12} color={pro.isPro ? tokens.green : tokens.textMuted}>
+                  {!pro.ready ? "Checking" : pro.isPro ? "Active" : "Free plan"}
+                </AppText>
+              </View>
+              {!pro.isPro ? (
+                <>
+                  <View style={styles.proAllowance}>
+                    <NumberText weight="bold" size={16} color={pro.freeRemaining === 0 ? tokens.amber : tokens.green}>
+                      {pro.freeRemaining}
+                    </NumberText>
+                    <AppText size={12} weight="semi" color={tokens.textMuted}>
+                      {pro.freeRemaining === 1 ? "free analysis left" : "free analyses left"}
+                    </AppText>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void pro.upgrade({ paywall_source: "settings", free_used: pro.freeUsed, free_limit: pro.freeLimit, free_remaining: pro.freeRemaining })}
+                    style={styles.upgradeButton}
+                  >
+                    <AppText weight="bold" size={14} color={tokens.graphite}>
+                      Upgrade · 7 days free
+                    </AppText>
+                  </Pressable>
+                </>
+              ) : null}
+              <Pressable accessibilityRole="button" onPress={() => void handleRestore()}>
+                <AppText size={12} weight="semi" color={tokens.textMuted}>
+                  Restore purchases
+                </AppText>
+              </Pressable>
+              {revenueCatAppUserId ? (
+                <View style={styles.supportIdBlock}>
+                  <AppText size={12} weight="semi" color={tokens.textMuted}>
+                    Support ID
+                  </AppText>
+                  <View style={styles.supportIdValueRow}>
+                    <NumberText size={12} color={tokens.textMuted} numberOfLines={1}>
+                      {formatSupportIdPreview(revenueCatAppUserId)}
+                    </NumberText>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Copy RevenueCat Support ID"
+                      hitSlop={8}
+                      onPress={() => void copyRevenueCatAppUserId()}
+                      style={styles.copySupportIdButton}
+                    >
+                      <Copy color={tokens.textMuted} size={15} strokeWidth={2.2} />
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </Card>
+          ) : null}
+
           <Card style={styles.section}>
             <View style={styles.sectionHeader}>
               <User color={tokens.green} size={16} strokeWidth={2.4} />
@@ -265,62 +332,6 @@ export function SettingsSheet({ store, visible, onClose }: SettingsSheetProps) {
               onCommit={(radCm) => store.saveProfile({ radCm })}
             />
           </Card>
-
-          {pro.available ? (
-            <Card style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <Sparkles color={tokens.green} size={16} strokeWidth={2.4} />
-                <AppText weight="bold">RiderLens Pro</AppText>
-                <View style={styles.proSpacer} />
-                <AppText weight="bold" size={12} color={pro.isPro ? tokens.green : tokens.textMuted}>
-                  {!pro.ready ? "Checking" : pro.isPro ? "Active" : "Free plan"}
-                </AppText>
-              </View>
-              {!pro.isPro ? (
-                <>
-                  <View style={styles.proAllowance}>
-                    <NumberText weight="bold" size={16} color={tokens.green}>
-                      {pro.freeRemaining}
-                    </NumberText>
-                    <AppText size={12} weight="semi" color={tokens.textMuted}>
-                      {pro.freeRemaining === 1 ? "free analysis left this month" : "free analyses left this month"}
-                    </AppText>
-                  </View>
-                  <Pressable accessibilityRole="button" onPress={() => void pro.upgrade()} style={styles.upgradeButton}>
-                    <AppText weight="bold" size={14} color={tokens.graphite}>
-                      Upgrade
-                    </AppText>
-                  </Pressable>
-                </>
-              ) : null}
-              <Pressable accessibilityRole="button" onPress={() => void handleRestore()}>
-                <AppText size={12} weight="semi" color={tokens.textMuted}>
-                  Restore purchases
-                </AppText>
-              </Pressable>
-              {revenueCatAppUserId ? (
-                <View style={styles.supportIdBlock}>
-                  <View style={styles.supportIdHeader}>
-                    <AppText size={12} weight="semi" color={tokens.textMuted}>
-                      Support ID
-                    </AppText>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Copy RevenueCat Support ID"
-                      hitSlop={8}
-                      onPress={() => void copyRevenueCatAppUserId()}
-                      style={styles.copySupportIdButton}
-                    >
-                      <Copy color={tokens.textMuted} size={16} strokeWidth={2.2} />
-                    </Pressable>
-                  </View>
-                  <NumberText size={10} color={tokens.textMuted} style={styles.supportIdText}>
-                    {revenueCatAppUserId}
-                  </NumberText>
-                </View>
-              ) : null}
-            </Card>
-          ) : null}
 
           <Card style={styles.section}>
             <View style={styles.aboutRow}>
@@ -550,16 +561,18 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.electric
   },
   supportIdBlock: {
-    gap: spacing.xs,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: tokens.border,
     paddingTop: spacing.sm
   },
-  supportIdHeader: {
+  supportIdValueRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm
+    gap: spacing.xs
   },
   copySupportIdButton: {
     width: 32,
@@ -568,8 +581,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: radius.sm,
     backgroundColor: tokens.surfaceMuted
-  },
-  supportIdText: {
-    lineHeight: 15
   }
 });

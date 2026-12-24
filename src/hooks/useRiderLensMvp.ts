@@ -9,15 +9,21 @@ import { demoGarage } from "../data/demoData";
 import { useProStatus } from "./useProStatus";
 import { createId } from "../services/analysis";
 import {
-  consumeFreeAnalysis,
+  commitFreeAnalysis,
   currentAllowanceMonth,
   FREE_ANALYSIS_LIMIT,
   getFreeAnalysesRemaining,
+  getFreeAnalysesUsed,
+  hasUsefulPose,
   loadFreeAllowance,
+  markFirstResultPaywallShown,
+  normalizeFreeAllowance,
+  releaseFreeAnalysis,
+  reserveFreeAnalysis,
   saveFreeAllowance,
-  usedThisMonth,
   type FreeAllowance
 } from "../services/analysisAllowance";
+import type { PaywallContext } from "../services/revenueCat";
 import {
   createShareLink,
   isAnalysisWorkerReachable,
@@ -86,7 +92,9 @@ export type AnalysisAccess = {
   freeLimit: number;
   freeUsed: number;
   freeRemaining: number;
-  upgrade: () => Promise<boolean>;
+  firstResultPaywallShown: boolean;
+  upgrade: (context?: PaywallContext) => Promise<boolean>;
+  presentFirstResultPaywall: () => void;
   restore: () => Promise<boolean>;
 };
 
@@ -173,10 +181,29 @@ export function useRiderLensMvp(): RiderLensStore {
           const legacy = JSON.parse(legacyRaw) as { garage?: GarageState };
           if (legacy.garage) setGarage(legacy.garage);
         }
-        setRecords(storedRecords.filter((record) => !deletions.some((item) => item.id === record.id)));
-        workerRetryAtRef.current = Math.max(0, ...storedRecords.map((record) => record.analysisWorkerRetryAt ?? 0));
-        freeAllowanceRef.current = storedAllowance;
-        setFreeAllowance(storedAllowance);
+        const visibleRecords = storedRecords.filter((record) => !deletions.some((item) => item.id === record.id));
+        setRecords(visibleRecords);
+        workerRetryAtRef.current = Math.max(0, ...visibleRecords.map((record) => record.analysisWorkerRetryAt ?? 0));
+        // Release any stale reservations for records that are no longer active.
+        const activePendingIds = new Set(
+          visibleRecords.filter((record) => record.status !== "ready").map((record) => record.id)
+        );
+        const normalizedAllowance = storedAllowance ? normalizeFreeAllowance(storedAllowance) : undefined;
+        const cleanedAllowance = normalizedAllowance
+          ? {
+              ...normalizedAllowance,
+              reservedIds: normalizedAllowance.reservedIds.filter((id) => activePendingIds.has(id))
+            }
+          : undefined;
+        freeAllowanceRef.current = cleanedAllowance;
+        setFreeAllowance(cleanedAllowance);
+        if (
+          cleanedAllowance &&
+          normalizedAllowance &&
+          cleanedAllowance.reservedIds.length !== normalizedAllowance.reservedIds.length
+        ) {
+          void saveFreeAllowance(cleanedAllowance).catch(() => undefined);
+        }
         setHydrated(true);
       })
       .catch((error) => {
@@ -277,6 +304,14 @@ export function useRiderLensMvp(): RiderLensStore {
     });
   }, []);
 
+  const updateFreeAllowance = useCallback(async (updater: (current: FreeAllowance | undefined) => FreeAllowance) => {
+    const next = updater(freeAllowanceRef.current);
+    freeAllowanceRef.current = next;
+    setFreeAllowance(next);
+    await saveFreeAllowance(next).catch(() => undefined);
+    return next;
+  }, []);
+
   const authorizeNewAnalysis = useCallback(async (): Promise<"pro" | "free" | undefined> => {
     if (!hydrated) return undefined;
 
@@ -300,9 +335,9 @@ export function useRiderLensMvp(): RiderLensStore {
     }
 
     return (await pro.upgrade({
-      paywall_source: "monthly_limit",
+      paywall_source: "free_limit",
       allowance_month: currentAllowanceMonth(),
-      free_used: usedThisMonth(freeAllowanceRef.current),
+      free_used: getFreeAnalysesUsed(freeAllowanceRef.current),
       free_limit: FREE_ANALYSIS_LIMIT,
       free_remaining: 0
     })) ? "pro" : undefined;
@@ -360,6 +395,29 @@ export function useRiderLensMvp(): RiderLensStore {
           });
           savingLocally = true;
           if (!attemptIsCurrent()) return;
+          if (!hasUsefulPose(payload.series)) {
+            await updateFreeAllowance((current) => releaseFreeAnalysis(current, record.id));
+            updateRecord(record.id, (item) => ({
+              ...item,
+              status: "failed",
+              error:
+                "No rider detected clearly in this clip. Film from the side with the rider filling the frame, then tap Rebuild — no credit was used.",
+              analysisJobId: undefined,
+              analysisTransferId: undefined,
+              analysisPhase: undefined,
+              analysisUploadProgress: undefined,
+              analysisRetryCount: undefined,
+              analysisNextRetryAt: undefined,
+              analysisWorkerRetryAt: undefined,
+              analysisRetryable: false
+            }));
+            await saveRecords(recordsRef.current);
+            trackAnalysisEvent("analysis_failed", record.id, {
+              ...eventContext,
+              failure_stage: "no_pose_detected"
+            });
+            return;
+          }
           updateRecord(record.id, (item) => ({ ...item, analysisPhase: "downloading" }));
           const { clipUri, skeletonClipUri, posterUri, detailUri } = await persistRecordPayload(record.id, payload, requestId);
           if (!attemptIsCurrent()) {
@@ -384,6 +442,19 @@ export function useRiderLensMvp(): RiderLensStore {
             analysisRetryable: undefined
           }));
           await saveRecords(recordsRef.current);
+          const beforeCommitRemaining = getFreeAnalysesRemaining(freeAllowanceRef.current);
+          const wasReserved = Boolean(freeAllowanceRef.current?.reservedIds.includes(record.id));
+          if (wasReserved) {
+            const committed = await updateFreeAllowance((current) => commitFreeAnalysis(current, record.id));
+            if (pro.available && beforeCommitRemaining === 0 && getFreeAnalysesRemaining(committed) === 0 && committed.used >= FREE_ANALYSIS_LIMIT) {
+              trackBillingEvent("allowance_exhausted", {
+                allowance_month: currentAllowanceMonth(),
+                free_used: committed.used,
+                free_limit: FREE_ANALYSIS_LIMIT,
+                free_remaining: 0
+              });
+            }
+          }
           if (record.detailUri && record.detailUri !== detailUri) {
             // Cleanup failure does not turn a durably ready analysis into failed.
             await deleteRecordPayload(record.id, record.detailUri).catch((error) => {
@@ -426,6 +497,9 @@ export function useRiderLensMvp(): RiderLensStore {
           // Persist the acknowledgement and deadline before releasing the queue;
           // correctness must not depend on React's next persistence effect.
           await consumeTransferReceipt(getAnalysisTransport(), snapshot, () => saveRecords(recordsRef.current));
+          if (!retryable) {
+            await updateFreeAllowance((current) => releaseFreeAnalysis(current, record.id));
+          }
           if (!attemptIsCurrent()) return;
           if (waiting || busy || transferring || fallback || deferred) {
             // Avoid a breadcrumb every five seconds while the same upload runs.
@@ -452,7 +526,7 @@ export function useRiderLensMvp(): RiderLensStore {
         }
       }).catch((error) => Sentry.captureException(error, { tags: { workflow: "analysis", failure_stage: "local_queue" } }));
     },
-    [updateRecord]
+    [pro.available, updateFreeAllowance, updateRecord]
   );
 
   const confirmPendingCapture = useCallback(async () => {
@@ -466,6 +540,15 @@ export function useRiderLensMvp(): RiderLensStore {
         if (processingIdsRef.current.has(existing.id)) {
           Alert.alert("Analysis is updating", "Please try again when this analysis update finishes.");
           return false;
+        }
+        // If this record never completed a usable analysis (e.g. previous failure
+        // or no-pose released its credit), re-authorize and reserve a credit now.
+        if (existing.status !== "ready" && !existing.detailUri && !freeAllowanceRef.current?.reservedIds.includes(existing.id)) {
+          const access = await authorizeNewAnalysis();
+          if (!access) return false;
+          if (access === "free") {
+            await updateFreeAllowance((current) => reserveFreeAnalysis(current, existing.id));
+          }
         }
         const updated: JumpRecord = {
           ...existing,
@@ -488,6 +571,9 @@ export function useRiderLensMvp(): RiderLensStore {
           summary: undefined,
           events: undefined,
           flight: undefined,
+          shareUrl: undefined,
+          shareId: undefined,
+          shareDeleteToken: undefined,
           error: undefined
         };
         trackAnalysisEvent("analysis_started", updated.id, {
@@ -552,21 +638,11 @@ export function useRiderLensMvp(): RiderLensStore {
     setPendingCapture(undefined);
     setRecords((current) => [record, ...current]);
     if (access === "free") {
-      const previousRemaining = getFreeAnalysesRemaining(freeAllowanceRef.current);
-      const next = consumeFreeAnalysis(freeAllowanceRef.current);
-      freeAllowanceRef.current = next;
-      setFreeAllowance(next);
-      await saveFreeAllowance(next).catch(() => undefined);
-      if (pro.available && previousRemaining > 0 && getFreeAnalysesRemaining(next) === 0) {
-        trackBillingEvent("allowance_exhausted", {
-          allowance_month: next.month, free_used: next.used,
-          free_limit: FREE_ANALYSIS_LIMIT, free_remaining: 0
-        });
-      }
+      await updateFreeAllowance((current) => reserveFreeAnalysis(current, record.id));
     }
     runRecordProcessing(record);
     return true;
-  }, [authorizeNewAnalysis, pendingCapture, pro.available, records, runRecordProcessing, selectedSkill]);
+  }, [authorizeNewAnalysis, pendingCapture, records, runRecordProcessing, selectedSkill, updateFreeAllowance]);
 
   const rotatePendingCapture = useCallback(() => {
     setPendingCapture((current) =>
@@ -580,15 +656,24 @@ export function useRiderLensMvp(): RiderLensStore {
 
   const retryRecord = useCallback(
     (recordId: string) => {
-      let record = records.find((item) => item.id === recordId);
-      if (!record || record.status === "processing" || record.status === "ready") return;
-      if (record.analysisRetryable === false) {
-        record = { ...record, analysisAttemptId: createId("analysis"), analysisJobId: undefined, analysisTransferId: undefined, analysisPhase: undefined, analysisUploadProgress: undefined, analysisLegacySubmission: undefined, analysisRetryable: undefined, analysisRetryCount: undefined, analysisNextRetryAt: undefined };
-        updateRecord(record.id, () => record!);
-      }
-      runRecordProcessing(record, undefined, "manual");
+      void (async () => {
+        let record = recordsRef.current.find((item) => item.id === recordId);
+        if (!record || record.status === "processing" || record.status === "ready") return;
+        if (record.analysisRetryable === false) {
+          if (!record.detailUri && !freeAllowanceRef.current?.reservedIds.includes(record.id)) {
+            const access = await authorizeNewAnalysis();
+            if (!access) return;
+            if (access === "free") {
+              await updateFreeAllowance((current) => reserveFreeAnalysis(current, record!.id));
+            }
+          }
+          record = { ...record, analysisAttemptId: createId("analysis"), analysisJobId: undefined, analysisTransferId: undefined, analysisPhase: undefined, analysisUploadProgress: undefined, analysisLegacySubmission: undefined, analysisRetryable: undefined, analysisRetryCount: undefined, analysisNextRetryAt: undefined };
+          updateRecord(record.id, () => record!);
+        }
+        runRecordProcessing(record, undefined, "manual");
+      })();
     },
-    [records, runRecordProcessing, updateRecord]
+    [authorizeNewAnalysis, runRecordProcessing, updateFreeAllowance, updateRecord]
   );
 
   const retryPendingRecords = useCallback(async () => {
@@ -656,6 +741,9 @@ export function useRiderLensMvp(): RiderLensStore {
     void (async () => {
       // The intent survives a crash before index removal or native cancellation.
       await beginRecordDeletion({ id: record.id, sourceVideoUri: record.sourceVideoUri, attemptId: analysisRequestId(record) });
+      if (record.status !== "ready") {
+        await updateFreeAllowance((current) => releaseFreeAnalysis(current, record.id));
+      }
       setRecords((current) => current.filter((item) => item.id !== recordId));
       await saveRecords(recordsRef.current);
       await retryPendingRecords();
@@ -664,7 +752,7 @@ export function useRiderLensMvp(): RiderLensStore {
       Sentry.captureException(error, { tags: { workflow: "analysis", failure_stage: "record_delete" } });
       Alert.alert("Deletion could not finish", "RiderLens will try again when you reopen the app.");
     });
-  }, [retryPendingRecords]);
+  }, [retryPendingRecords, updateFreeAllowance]);
 
   const addRecordTag = useCallback(
     (recordId: string, tag: string) => {
@@ -733,9 +821,45 @@ export function useRiderLensMvp(): RiderLensStore {
             Alert.alert("Nothing to share yet", "This record has no processed clip.");
             return;
           }
-          url = await createShareLink(uri, record.flight?.airtimeSeconds, profile.name);
-          const shareUrl = url;
-          updateRecord(record.id, (current) => ({ ...current, shareUrl }));
+          const savedName = profile.name?.trim();
+          const choice = await new Promise<"cancel" | "anonymous" | "with_name">((resolve) => {
+            if (savedName) {
+              Alert.alert(
+                "Create public share link?",
+                "Anyone with the link can view and download this clip on s.riderlens.app.",
+                [
+                  { text: "Cancel", style: "cancel", onPress: () => resolve("cancel") },
+                  { text: "Share anonymously", onPress: () => resolve("anonymous") },
+                  { text: `Include "${savedName}"`, onPress: () => resolve("with_name") }
+                ],
+                { cancelable: true, onDismiss: () => resolve("cancel") }
+              );
+            } else {
+              Alert.alert(
+                "Create public share link?",
+                "Anyone with the link can view and download this clip on s.riderlens.app.",
+                [
+                  { text: "Cancel", style: "cancel", onPress: () => resolve("cancel") },
+                  { text: "Create link", onPress: () => resolve("anonymous") }
+                ],
+                { cancelable: true, onDismiss: () => resolve("cancel") }
+              );
+            }
+          });
+          if (choice === "cancel") return;
+
+          const published = await createShareLink(
+            uri,
+            record.flight?.airtimeSeconds,
+            choice === "with_name" ? savedName : undefined
+          );
+          url = published.shareUrl;
+          updateRecord(record.id, (current) => ({
+            ...current,
+            shareUrl: published.shareUrl,
+            shareId: published.shareId,
+            shareDeleteToken: published.deleteToken
+          }));
         }
         await Share.share({ message: `You have to see this send \u{1F440} ${url}` });
       } catch (error) {
@@ -872,18 +996,33 @@ export function useRiderLensMvp(): RiderLensStore {
     []
   );
 
+  const presentFirstResultPaywall = useCallback(() => {
+    if (!hydrated || !pro.available || !pro.ready || pro.isPro) return;
+    if (freeAllowanceRef.current?.firstResultPaywallShown) return;
+    void updateFreeAllowance((current) => markFirstResultPaywallShown(current));
+    void pro.upgrade({
+      paywall_source: "first_result",
+      allowance_month: currentAllowanceMonth(),
+      free_used: getFreeAnalysesUsed(freeAllowanceRef.current),
+      free_limit: FREE_ANALYSIS_LIMIT,
+      free_remaining: getFreeAnalysesRemaining(freeAllowanceRef.current)
+    });
+  }, [hydrated, pro.available, pro.isPro, pro.ready, pro.upgrade, updateFreeAllowance]);
+
   const analysisAccess = useMemo<AnalysisAccess>(
     () => ({
       available: pro.available,
       ready: hydrated && (!pro.available || pro.ready),
       isPro: pro.isPro,
       freeLimit: FREE_ANALYSIS_LIMIT,
-      freeUsed: usedThisMonth(freeAllowance),
+      freeUsed: getFreeAnalysesUsed(freeAllowance),
       freeRemaining: getFreeAnalysesRemaining(freeAllowance),
+      firstResultPaywallShown: Boolean(freeAllowance?.firstResultPaywallShown),
       upgrade: pro.upgrade,
+      presentFirstResultPaywall,
       restore: pro.restore
     }),
-    [freeAllowance, hydrated, pro.available, pro.isPro, pro.ready, pro.restore, pro.upgrade]
+    [freeAllowance, hydrated, presentFirstResultPaywall, pro.available, pro.isPro, pro.ready, pro.restore, pro.upgrade]
   );
 
   return {

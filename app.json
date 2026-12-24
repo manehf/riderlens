@@ -2,7 +2,7 @@
   "expo": {
     "name": "RiderLens",
     "slug": "riderlens",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "default",
     "scheme": "riderlens",
     "userInterfaceStyle": "light",
@@ -55,7 +55,12 @@
           "image": "./assets/splash-lockup.png",
           "imageWidth": 240,
           "resizeMode": "contain",
-          "backgroundColor": "#bbfa17"
+          "backgroundColor": "#bbfa17",
+          "android": {
+            "image": "./assets/adaptive-icon.png",
+            "imageWidth": 220,
+            "backgroundColor": "#bcfa18"
+          }
         }
       ],
       [

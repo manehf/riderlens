@@ -1,7 +1,21 @@
 # RiderLens Roadmap
 
-Status date: December 23, 2026. One page, kept honest — update as things ship.
+Status date: December 24, 2026. One page, kept honest — update as things ship.
 Deep background: `riderlens-mvp-plan.md` (product), `riderlens-architecture-infrastructure-review.md` (infrastructure), `docs/ai-pose-and-product-direction-2026-12.md` (Dec 2026 AI vs RTMPose benchmarks & product direction).
+
+---
+
+## December 23–24: paywall v2 + 7-day trial live, mobile 1.0.6 P0 & conversion batch
+
+- **Live in stores & RevenueCat (no app rebuild required)**:
+  - Activated **7-day / 1-week Free Trial** on the Annual subscription across both **App Store** (`riderlens.pro.annual`, 175 countries) and **Google Play** (`riderlens_pro_v1:annual` offer `annual-free-trial-7d`, Active, 175 countries), keeping base pricing unchanged (`$24.99/yr` US · `€29.99/yr` EU).
+  - Created and published **`RiderLens Pro - 7 Day Trial (v2)`** on new default offering **`pro_trial_v2`** with an original RTMPose-rendered MTB jump hero (`marketing/paywall/paywall-hero-clean.jpg`), 3 focused Pro bullets, and dynamic 7-day trial CTA (`Start 7-day free trial`), verified live on physical Android. Previous `RiderLens Pro - Clear Value` preserved untouched for rollback.
+- **Prepared mobile `1.0.6` batch (185/185 tests + `tsc --noEmit` passing, verified in iPhone 16 Pro simulator)**:
+  - **Free allowance & pose quality gate (P0)**: switched from 3/month to **3 lifetime free analyses** (`v2 → v3` migration) with persistent reservation/commit/release (`src/services/analysisAllowance.ts`). Credits only commit when `hasUsefulPose` passes; terminal failures, empty-pose videos, and unfinished deletes release the credit cleanly.
+  - **Paywall visibility**: added compact `3 left · Pro` / `PRO` header pill on `SessionsScreen`, moved `RiderLens Pro` card to the top of `SettingsSheet`, shortened `Support ID` to one clean line (`••••150950`, full ID copied on tap), and added a one-time dismissible paywall prompt after closing the first viewed ready analysis.
+  - **Share privacy (P0)**: explicit confirmation before creating a public `s.riderlens.app` link with opt-in name (`shared_by_name`, never leaking `profile.name`), local persistence of `shareId` + `shareDeleteToken`, and invalidation of share links on `Rebuild`.
+  - **Android 12+ splash fix**: configured `android.image: "./assets/adaptive-icon.png"` (`#bcfa18`) in `app.json` so the circular mask no longer clips the wordmark.
+- **Deferred to `1.0.7` / `1.1`**: 3-screen form-free onboarding (zero body-measurement fields) ending on the soft 7-day trial paywall, plus the offline Gemini MP4 10 FPS jump-analysis validation and Spot folders / side-by-side comparison / longitudinal evolution loop.
 
 ---
 
@@ -125,7 +139,7 @@ Builds exist (iOS submitted to TestFlight, Android AAB ready). Remaining, in ord
 
 ## Standing decisions (so they don't get relitigated)
 
-- Free = 3 analyses **per month** (device-local reset; server-enforced in Phase 2). Deleting records does **not** refund analyses.
+- Free = **3 lifetime analyses** (device-local `v3` with reservation/commit/release; only committed on a usable-pose result; deleting a completed record does **not** refund analyses; server-enforced in Phase 2).
 - Camera stays out of the app: film native, pick from library (originals always safe in Photos).
 - Analysis window ≤ 8s (raised from 6s on July 15 device feedback); sources ≤ 30s until on-device export exists.
 - Two-line brand: "See your riding, frame by frame." (identity) + "Film it. Frame it. Understand it." (action).
