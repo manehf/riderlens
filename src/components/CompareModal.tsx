@@ -135,8 +135,8 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     setPlaying(false);
     setLoading(true);
     void Promise.all([
-      recordA.detailUri ? loadRecordDetail(recordA.detailUri).catch(() => undefined) : Promise.resolve(undefined),
-      recordB.detailUri ? loadRecordDetail(recordB.detailUri).catch(() => undefined) : Promise.resolve(undefined)
+      recordA.detailUri ? loadRecordDetail(recordA.id, recordA.detailUri).catch(() => undefined) : Promise.resolve(undefined),
+      recordB.detailUri ? loadRecordDetail(recordB.id, recordB.detailUri).catch(() => undefined) : Promise.resolve(undefined)
     ]).then(([detailA, detailB]) => {
       if (!active) return;
       const nextFramesA = detailA?.filmstrip ?? [];
