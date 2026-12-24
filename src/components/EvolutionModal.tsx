@@ -191,16 +191,18 @@ export function EvolutionModal({
                 <AppText size={11} weight="bold" color={tokens.textMuted}>
                   READY TO ANALYZE ({runs.length} RUNS)
                 </AppText>
-                {runs.map((run, idx) => (
-                  <View key={`teaser-run-${idx}-${run.date}`} style={styles.timelineRow}>
-                    <NumberText size={12} color={tokens.textMuted} style={styles.timelineDate}>
-                      {run.date}
-                    </NumberText>
-                    <AppText size={12} weight="bold" style={styles.timelineType}>
-                      {JUMP_TYPE_LABELS[run.jumpType]}
-                    </AppText>
-                  </View>
-                ))}
+                <View style={styles.timelineList}>
+                  {runs.map((run, idx) => (
+                    <View key={`teaser-run-${idx}-${run.date}`} style={styles.timelineRow}>
+                      <NumberText size={12} color={tokens.textMuted} style={styles.timelineDate}>
+                        {run.date}
+                      </NumberText>
+                      <AppText size={12} weight="bold" style={styles.timelineType}>
+                        {JUMP_TYPE_LABELS[run.jumpType]}
+                      </AppText>
+                    </View>
+                  ))}
+                </View>
               </Card>
             </>
           ) : loading ? (
@@ -295,16 +297,18 @@ export function EvolutionModal({
                 <AppText size={11} weight="bold" color={tokens.textMuted}>
                   RUNS INCLUDED (OLDEST → NEWEST)
                 </AppText>
-                {runs.map((run, idx) => (
-                  <View key={`run-${idx}-${run.date}`} style={styles.timelineRow}>
-                    <NumberText size={12} color={tokens.textMuted} style={styles.timelineDate}>
-                      {run.date}
-                    </NumberText>
-                    <AppText size={12} weight="bold" style={styles.timelineType}>
-                      {JUMP_TYPE_LABELS[run.jumpType]}
-                    </AppText>
-                  </View>
-                ))}
+                <View style={styles.timelineList}>
+                  {runs.map((run, idx) => (
+                    <View key={`run-${idx}-${run.date}`} style={styles.timelineRow}>
+                      <NumberText size={12} color={tokens.textMuted} style={styles.timelineDate}>
+                        {run.date}
+                      </NumberText>
+                      <AppText size={12} weight="bold" style={styles.timelineType}>
+                        {JUMP_TYPE_LABELS[run.jumpType]}
+                      </AppText>
+                    </View>
+                  ))}
+                </View>
               </Card>
             </>
           ) : null}
@@ -412,11 +416,14 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.electricSoft,
     borderColor: tokens.electric
   },
+  timelineList: {
+    marginBottom: -spacing.xs
+  },
   timelineRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 4,
+    paddingVertical: 10,
     borderTopWidth: 1,
     borderTopColor: tokens.border
   },
