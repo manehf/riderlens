@@ -1,14 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const memoryStorage = new Map<string, string>();
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: {
+    getItem: vi.fn(async (key: string) => memoryStorage.get(key) ?? null),
+    setItem: vi.fn(async (key: string, value: string) => {
+      memoryStorage.set(key, value);
+    }),
+    removeItem: vi.fn(async (key: string) => {
+      memoryStorage.delete(key);
+    })
+  }
+}));
 
 import {
   clampDelta,
+  clearSavedCompareAnchors,
+  comparePairKey,
   computeFrameStepSeconds,
   computeSyncedPairState,
   computeSyncRange,
   findFrameIndexForTime,
   formatSignedSeconds,
   isComparableRecord,
-  pickDefaultSyncAnchor
+  loadSavedCompareAnchors,
+  pickDefaultSyncAnchor,
+  saveCompareAnchors
 } from "../src/services/comparisonSync";
 import type { FilmstripFrame, JumpRecord } from "../src/types/domain";
 
@@ -130,5 +147,31 @@ describe("comparisonSync", () => {
     expect(formatSignedSeconds(0.002)).toBe("0.00s");
     expect(formatSignedSeconds(0.15)).toBe("+0.15s");
     expect(formatSignedSeconds(-0.32)).toBe("-0.32s");
+  });
+
+  describe("anchor persistence", () => {
+    beforeEach(() => {
+      memoryStorage.clear();
+    });
+
+    it("persists per-record anchors across reloads and order swaps, and clears on reset", async () => {
+      expect(comparePairKey("rec-a", "rec-b")).toBe(comparePairKey("rec-b", "rec-a"));
+      expect(await loadSavedCompareAnchors("rec-a", "rec-b")).toBeUndefined();
+
+      await saveCompareAnchors("rec-a", 1.42, "rec-b", 2.85);
+      expect(await loadSavedCompareAnchors("rec-a", "rec-b")).toEqual({
+        anchorA: 1.42,
+        anchorB: 2.85
+      });
+
+      // Swapping A and B still restores each record's own saved anchor.
+      expect(await loadSavedCompareAnchors("rec-b", "rec-a")).toEqual({
+        anchorA: 2.85,
+        anchorB: 1.42
+      });
+
+      await clearSavedCompareAnchors("rec-b", "rec-a");
+      expect(await loadSavedCompareAnchors("rec-a", "rec-b")).toBeUndefined();
+    });
   });
 });

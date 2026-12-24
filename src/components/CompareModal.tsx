@@ -30,11 +30,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getRecordTitle } from "../services/analysis";
 import {
   clampDelta,
+  clearSavedCompareAnchors,
   computeFrameStepSeconds,
   computeSyncedPairState,
   computeSyncRange,
   formatSignedSeconds,
-  pickDefaultSyncAnchor
+  loadSavedCompareAnchors,
+  pickDefaultSyncAnchor,
+  saveCompareAnchors
 } from "../services/comparisonSync";
 import { loadRecordDetail } from "../services/recordStore";
 import { radius, spacing, tokens } from "../theme/tokens";
@@ -145,33 +148,52 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     setLoading(true);
     void Promise.all([
       recordA.detailUri ? loadRecordDetail(recordA.id, recordA.detailUri).catch(() => undefined) : Promise.resolve(undefined),
-      recordB.detailUri ? loadRecordDetail(recordB.id, recordB.detailUri).catch(() => undefined) : Promise.resolve(undefined)
-    ]).then(([detailA, detailB]) => {
+      recordB.detailUri ? loadRecordDetail(recordB.id, recordB.detailUri).catch(() => undefined) : Promise.resolve(undefined),
+      loadSavedCompareAnchors(recordA.id, recordB.id)
+    ]).then(([detailA, detailB, savedAnchors]) => {
       if (!active) return;
       const nextFramesA = detailA?.filmstrip ?? [];
       const nextFramesB = detailB?.filmstrip ?? [];
-      const nextAnchorA = pickDefaultSyncAnchor(recordA, nextFramesA);
-      const nextAnchorB = pickDefaultSyncAnchor(recordB, nextFramesB);
+      const defaultA = pickDefaultSyncAnchor(recordA, nextFramesA);
+      const defaultB = pickDefaultSyncAnchor(recordB, nextFramesB);
+      const minA = nextFramesA[0]?.t ?? recordA.windowStart;
+      const maxA = nextFramesA[nextFramesA.length - 1]?.t ?? recordA.windowEnd;
+      const minB = nextFramesB[0]?.t ?? recordB.windowStart;
+      const maxB = nextFramesB[nextFramesB.length - 1]?.t ?? recordB.windowEnd;
+      const restoredA =
+        savedAnchors?.anchorA !== undefined
+          ? Math.max(minA, Math.min(maxA, savedAnchors.anchorA))
+          : defaultA;
+      const restoredB =
+        savedAnchors?.anchorB !== undefined
+          ? Math.max(minB, Math.min(maxB, savedAnchors.anchorB))
+          : defaultB;
       setFramesA(nextFramesA);
       setFramesB(nextFramesB);
-      setAnchorA(nextAnchorA);
-      setAnchorB(nextAnchorB);
-      setDefaultAnchorA(nextAnchorA);
-      setDefaultAnchorB(nextAnchorB);
+      setAnchorA(restoredA);
+      setAnchorB(restoredB);
+      anchorARef.current = restoredA;
+      anchorBRef.current = restoredB;
+      setDefaultAnchorA(defaultA);
+      setDefaultAnchorB(defaultB);
       setControlTarget("both");
       controlTargetRef.current = "both";
-      // Start at the shared beginning so Play runs through approach → takeoff → landing.
+      const hasSaved = savedAnchors?.anchorA !== undefined && savedAnchors?.anchorB !== undefined;
+      // Start right on the saved aligned moment when reopening a tuned pair;
+      // otherwise start from the beginning so Play runs approach → takeoff → landing.
       const range = computeSyncRange(
         nextFramesA,
-        nextAnchorA,
+        restoredA,
         nextFramesB,
-        nextAnchorB,
+        restoredB,
         recordA.windowStart,
         recordA.windowEnd,
         recordB.windowStart,
         recordB.windowEnd
       );
-      setDeltaSeconds(range.minDelta);
+      const initialDelta = hasSaved ? 0 : range.minDelta;
+      deltaRef.current = initialDelta;
+      setDeltaSeconds(initialDelta);
       setLoading(false);
     });
     return () => {
@@ -425,11 +447,19 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     visible
   ]);
 
+  const persistCurrentAnchors = useCallback(
+    (nextA: number, nextB: number) => {
+      if (!recordA || !recordB) return;
+      void saveCompareAnchors(recordA.id, nextA, recordB.id, nextB);
+    },
+    [recordA, recordB]
+  );
+
   const selectControlTarget = useCallback(
     (next: ControlTarget) => {
       setPlaying(false);
       if (next === "both" && controlTargetRef.current !== "both") {
-        // Lock the currently aligned A & B frames as the new delta = 0 sync origin with zero frame jump.
+        // Lock and persist the currently aligned A & B frames as the new delta = 0 sync origin.
         const lockedA = synced.a.sourceTime;
         const lockedB = synced.b.sourceTime;
         anchorARef.current = lockedA;
@@ -438,11 +468,12 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
         setAnchorA(lockedA);
         setAnchorB(lockedB);
         setDeltaSeconds(0);
+        persistCurrentAnchors(lockedA, lockedB);
       }
       controlTargetRef.current = next;
       setControlTarget(next);
     },
-    [synced.a.sourceTime, synced.b.sourceTime]
+    [persistCurrentAnchors, synced.a.sourceTime, synced.b.sourceTime]
   );
 
   const stepActive = useCallback(
@@ -454,6 +485,7 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
         const nextAnchorA = nextTimeA - deltaRef.current;
         anchorARef.current = nextAnchorA;
         setAnchorA(nextAnchorA);
+        persistCurrentAnchors(nextTimeA, anchorBRef.current + deltaRef.current);
         return;
       }
       if (target === "b") {
@@ -461,13 +493,14 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
         const nextAnchorB = nextTimeB - deltaRef.current;
         anchorBRef.current = nextAnchorB;
         setAnchorB(nextAnchorB);
+        persistCurrentAnchors(anchorARef.current + deltaRef.current, nextTimeB);
         return;
       }
       const next = clampDelta(deltaRef.current + framesDelta * stepSeconds, range);
       deltaRef.current = next;
       setDeltaSeconds(next);
     },
-    [endA, endB, range, startA, startB, stepSeconds, stepSecondsA, stepSecondsB]
+    [endA, endB, persistCurrentAnchors, range, startA, startB, stepSeconds, stepSecondsA, stepSecondsB]
   );
 
   const resetSync = useCallback(() => {
@@ -478,7 +511,10 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     setAnchorB(defaultAnchorB);
     controlTargetRef.current = "both";
     setControlTarget("both");
-  }, [defaultAnchorA, defaultAnchorB]);
+    if (recordA && recordB) {
+      void clearSavedCompareAnchors(recordA.id, recordB.id);
+    }
+  }, [defaultAnchorA, defaultAnchorB, recordA, recordB]);
 
   const togglePlay = useCallback(() => {
     setPlaying((current) => {
@@ -550,9 +586,17 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: (evt) => seekFromTrackX(evt.nativeEvent.locationX),
-        onPanResponderMove: (evt) => seekFromTrackX(evt.nativeEvent.locationX)
+        onPanResponderMove: (evt) => seekFromTrackX(evt.nativeEvent.locationX),
+        onPanResponderRelease: () => {
+          if (controlTargetRef.current !== "both") {
+            persistCurrentAnchors(
+              anchorARef.current + deltaRef.current,
+              anchorBRef.current + deltaRef.current
+            );
+          }
+        }
       }),
-    [seekFromTrackX]
+    [persistCurrentAnchors, seekFromTrackX]
   );
 
   const progressRatio =

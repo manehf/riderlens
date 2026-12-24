@@ -1,4 +1,9 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import type { FilmstripFrame, JumpRecord } from "../types/domain";
+
+const COMPARE_SYNC_STORAGE_KEY = "riderlens:compare-sync:v1";
+const COMPARE_SYNC_MAX_PAIRS = 50;
 
 export type SyncRange = {
   minDelta: number;
@@ -156,4 +161,75 @@ export function formatSignedSeconds(seconds: number): string {
   if (Math.abs(seconds) < 0.005) return "0.00s";
   const sign = seconds > 0 ? "+" : "-";
   return `${sign}${Math.abs(seconds).toFixed(2)}s`;
+}
+
+/** Order-independent key for a pair of records so swapping A/B or picking B
+ * first still restores the exact per-record alignment anchors. */
+export function comparePairKey(recordIdA: string, recordIdB: string): string {
+  return [recordIdA, recordIdB].sort().join("::");
+}
+
+type SavedComparePair = {
+  anchors: Record<string, number>;
+  updatedAt: number;
+};
+
+type SavedCompareStore = Record<string, SavedComparePair>;
+
+export async function loadSavedCompareAnchors(
+  recordIdA: string,
+  recordIdB: string
+): Promise<{ anchorA?: number; anchorB?: number } | undefined> {
+  try {
+    const raw = await AsyncStorage.getItem(COMPARE_SYNC_STORAGE_KEY);
+    if (!raw) return undefined;
+    const store = JSON.parse(raw) as SavedCompareStore;
+    const entry = store?.[comparePairKey(recordIdA, recordIdB)];
+    if (!entry?.anchors) return undefined;
+    const anchorA = entry.anchors[recordIdA];
+    const anchorB = entry.anchors[recordIdB];
+    return {
+      anchorA: typeof anchorA === "number" && Number.isFinite(anchorA) ? anchorA : undefined,
+      anchorB: typeof anchorB === "number" && Number.isFinite(anchorB) ? anchorB : undefined
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveCompareAnchors(
+  recordIdA: string,
+  anchorA: number,
+  recordIdB: string,
+  anchorB: number
+): Promise<void> {
+  if (!Number.isFinite(anchorA) || !Number.isFinite(anchorB)) return;
+  try {
+    const raw = await AsyncStorage.getItem(COMPARE_SYNC_STORAGE_KEY);
+    const store: SavedCompareStore = raw ? (JSON.parse(raw) as SavedCompareStore) : {};
+    store[comparePairKey(recordIdA, recordIdB)] = {
+      anchors: { [recordIdA]: anchorA, [recordIdB]: anchorB },
+      updatedAt: Date.now()
+    };
+    const trimmed = Object.entries(store)
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+      .slice(0, COMPARE_SYNC_MAX_PAIRS);
+    await AsyncStorage.setItem(COMPARE_SYNC_STORAGE_KEY, JSON.stringify(Object.fromEntries(trimmed)));
+  } catch {
+    // Best-effort persistence.
+  }
+}
+
+export async function clearSavedCompareAnchors(recordIdA: string, recordIdB: string): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(COMPARE_SYNC_STORAGE_KEY);
+    if (!raw) return;
+    const store = JSON.parse(raw) as SavedCompareStore;
+    const key = comparePairKey(recordIdA, recordIdB);
+    if (!(key in store)) return;
+    delete store[key];
+    await AsyncStorage.setItem(COMPARE_SYNC_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Best-effort persistence.
+  }
 }
