@@ -1,14 +1,16 @@
-import { FileVideo, Settings, Sparkles, X } from "lucide-react-native";
+import { Columns2, FileVideo, Settings, Sparkles, X } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { CompareModal } from "../components/CompareModal";
 import { RecordCard } from "../components/RecordCard";
 import { SettingsSheet } from "./SettingsSheet";
 import { AppText, BrandHeader, Card, Chip, NumberText } from "../components/ui";
 import type { RiderLensStore } from "../hooks/useRiderLensMvp";
 import { useKeyboardNudge } from "../hooks/useKeyboardNudge";
 import { getRecordTitle, getSystemTags } from "../services/analysis";
+import { isComparableRecord } from "../services/comparisonSync";
 import { radius, spacing, tokens } from "../theme/tokens";
 import type { JumpRecord } from "../types/domain";
 
@@ -31,6 +33,8 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
   const [filter, setFilter] = useState<string | undefined>();
   // The library is just the grid; a tapped record opens in a full-screen sheet.
   const [openRecordId, setOpenRecordId] = useState<string | undefined>();
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -64,9 +68,41 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
   );
 
   const openRecord = store.records.find((record) => record.id === openRecordId);
-  const showFilters = tags.length > 0;
+  const comparableCount = useMemo(
+    () => store.records.filter(isComparableRecord).length,
+    [store.records]
+  );
+  const canCompare = comparableCount >= 2;
+  const compareRecordA = compareIds[0] ? store.records.find((record) => record.id === compareIds[0]) : undefined;
+  const compareRecordB = compareIds[1] ? store.records.find((record) => record.id === compareIds[1]) : undefined;
+  const compareModalOpen = Boolean(compareRecordA && compareRecordB);
+  const showFilters = tags.length > 0 || canCompare;
   const pro = store.analysisAccess;
   const firstResultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function exitCompareMode() {
+    setCompareMode(false);
+    setCompareIds([]);
+  }
+
+  function handlePosterPress(record: JumpRecord) {
+    if (!compareMode) {
+      setOpenRecordId(record.id);
+      return;
+    }
+    if (!isComparableRecord(record)) return;
+    setCompareIds((current) => {
+      if (current.includes(record.id)) {
+        return current.filter((id) => id !== record.id);
+      }
+      if (current.length >= 2) return [current[0], record.id];
+      return [...current, record.id];
+    });
+  }
+
+  function swapComparePair() {
+    setCompareIds((current) => (current.length === 2 ? [current[1], current[0]] : current));
+  }
 
   useEffect(
     () => () => {
@@ -138,7 +174,19 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
         data={filtered}
         numColumns={2}
         keyExtractor={(record) => record.id}
-        renderItem={({ item }) => <PosterCell record={item} onPress={() => setOpenRecordId(item.id)} />}
+        renderItem={({ item }) => {
+          const slotIndex = compareIds.indexOf(item.id);
+          const compareSlot = slotIndex === 0 ? "A" : slotIndex === 1 ? "B" : undefined;
+          return (
+            <PosterCell
+              record={item}
+              compareMode={compareMode}
+              compareSlot={compareSlot}
+              disabled={compareMode && !isComparableRecord(item)}
+              onPress={() => handlePosterPress(item)}
+            />
+          );
+        }}
         columnWrapperStyle={styles.gridRow}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -146,18 +194,59 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
         windowSize={7}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={tokens.green} />}
         ListHeaderComponent={
-          showFilters ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-              <FilterChip label="All" active={!filter} onPress={() => setFilter(undefined)} />
-              {tags.map((tag) => (
-                <FilterChip
-                  key={`tag-${tag}`}
-                  label={`# ${tag}`}
-                  active={filter === tag}
-                  onPress={() => setFilter(tag)}
-                />
-              ))}
-            </ScrollView>
+          showFilters || compareMode ? (
+            <View style={styles.listHeaderStack}>
+              {showFilters ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+                  {canCompare ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: compareMode }}
+                      onPress={() => (compareMode ? exitCompareMode() : setCompareMode(true))}
+                      style={[styles.compareChip, compareMode && styles.compareChipActive]}
+                    >
+                      <Columns2 color={compareMode ? tokens.graphite : tokens.text} size={13} strokeWidth={2.4} />
+                      <AppText size={12} weight="bold" color={compareMode ? tokens.graphite : tokens.text}>
+                        Compare
+                      </AppText>
+                    </Pressable>
+                  ) : null}
+                  {tags.length > 0 ? (
+                    <FilterChip label="All" active={!filter} onPress={() => setFilter(undefined)} />
+                  ) : null}
+                  {tags.map((tag) => (
+                    <FilterChip
+                      key={`tag-${tag}`}
+                      label={`# ${tag}`}
+                      active={filter === tag}
+                      onPress={() => setFilter(tag)}
+                    />
+                  ))}
+                </ScrollView>
+              ) : null}
+              {compareMode ? (
+                <View style={styles.compareBanner}>
+                  <View style={styles.compareBannerText}>
+                    <AppText size={13} weight="bold" color={tokens.surface}>
+                      {compareIds.length === 0 ? "Pick jump A" : "Pick jump B to compare"}
+                    </AppText>
+                    <AppText size={11} color={tokens.surfaceMuted}>
+                      Select any 2 analyzed jumps — filter by tag to compare the same spot or two riders.
+                    </AppText>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel comparison"
+                    onPress={exitCompareMode}
+                    style={styles.compareCancel}
+                  >
+                    <AppText size={12} weight="bold" color={tokens.electric}>
+                      Cancel
+                    </AppText>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
           ) : null
         }
         ListEmptyComponent={
@@ -243,6 +332,14 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
         ) : null}
       </Modal>
 
+      <CompareModal
+        visible={compareModalOpen}
+        recordA={compareRecordA}
+        recordB={compareRecordB}
+        onSwap={swapComparePair}
+        onClose={exitCompareMode}
+      />
+
       <SettingsSheet store={store} visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </View>
   );
@@ -263,15 +360,36 @@ function FilterChip({ label, active, onPress }: { label: string; active: boolean
   );
 }
 
-function PosterCell({ record, onPress }: { record: JumpRecord; onPress: () => void }) {
+function PosterCell({
+  record,
+  onPress,
+  compareMode = false,
+  compareSlot,
+  disabled = false
+}: {
+  record: JumpRecord;
+  onPress: () => void;
+  compareMode?: boolean;
+  compareSlot?: "A" | "B";
+  disabled?: boolean;
+}) {
   const tags = recordTags(record);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Review ${getRecordTitle(record)} record`}
+      accessibilityLabel={
+        compareMode
+          ? `Select ${getRecordTitle(record)} for comparison${compareSlot ? `, slot ${compareSlot}` : ""}`
+          : `Review ${getRecordTitle(record)} record`
+      }
+      disabled={disabled}
       onPress={onPress}
-      style={styles.cell}
+      style={[
+        styles.cell,
+        compareSlot && styles.cellSelected,
+        disabled && styles.cellDisabled
+      ]}
     >
       <View style={styles.poster}>
         {record.posterUri ? (
@@ -281,6 +399,13 @@ function PosterCell({ record, onPress }: { record: JumpRecord; onPress: () => vo
             <FileVideo color={tokens.textMuted} size={22} />
           </View>
         )}
+        {compareSlot ? (
+          <View style={styles.compareSlotBadge}>
+            <AppText size={12} weight="bold" color={tokens.graphite}>
+              {compareSlot}
+            </AppText>
+          </View>
+        ) : null}
         {record.status !== "ready" ? (
           <View style={styles.posterStatus}>
             <Chip tone={record.status === "failed" ? "red" : "amber"}>
@@ -342,8 +467,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingBottom: 120
   },
+  listHeaderStack: {
+    gap: spacing.sm
+  },
   filterRow: {
     gap: spacing.sm
+  },
+  compareChip: {
+    minHeight: 30,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: tokens.border,
+    backgroundColor: tokens.surface,
+    paddingHorizontal: 12
+  },
+  compareChipActive: {
+    backgroundColor: tokens.electric,
+    borderColor: tokens.graphite
+  },
+  compareBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    borderRadius: radius.sm,
+    backgroundColor: tokens.graphite,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm
+  },
+  compareBannerText: {
+    flex: 1,
+    gap: 2
+  },
+  compareCancel: {
+    paddingHorizontal: 8,
+    paddingVertical: 6
   },
   filterChip: {
     minHeight: 30,
@@ -386,6 +546,26 @@ const styles = StyleSheet.create({
     borderColor: tokens.border,
     backgroundColor: tokens.surface,
     overflow: "hidden"
+  },
+  cellSelected: {
+    borderColor: tokens.graphite,
+    borderWidth: 2
+  },
+  cellDisabled: {
+    opacity: 0.45
+  },
+  compareSlotBadge: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    width: 26,
+    height: 26,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: tokens.electric,
+    borderWidth: 1.5,
+    borderColor: tokens.graphite
   },
   poster: {
     width: "100%",

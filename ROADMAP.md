@@ -15,7 +15,7 @@ Deep background: `riderlens-mvp-plan.md` (product), `riderlens-architecture-infr
   - **Paywall visibility**: added compact `3 left · Pro` / `PRO` header pill on `SessionsScreen`, moved `RiderLens Pro` card to the top of `SettingsSheet`, shortened `Support ID` to one clean line (`••••150950`, full ID copied on tap), and added a one-time dismissible paywall prompt after closing the first viewed ready analysis.
   - **Share privacy (P0)**: explicit confirmation before creating a public `s.riderlens.app` link with opt-in name (`shared_by_name`, never leaking `profile.name`), local persistence of `shareId` + `shareDeleteToken`, and invalidation of share links on `Rebuild`.
   - **Android 12+ splash fix**: configured `android.image: "./assets/adaptive-icon.png"` (`#bcfa18`) in `app.json` so the circular mask no longer clips the wordmark.
-- **Deferred to `1.0.7` / `1.1`**: 3-screen form-free onboarding (zero body-measurement fields) ending on the soft 7-day trial paywall, plus the offline Gemini MP4 10 FPS jump-analysis validation and Spot folders / side-by-side comparison / longitudinal evolution loop.
+- **Deferred to `1.0.7` / `1.1`**: 3-screen form-free onboarding (zero body-measurement fields) ending on the soft 7-day trial paywall (later visual polish: replace Step 3's hero repeat with a dedicated frame-by-frame sequence visual), plus the offline Gemini MP4 10 FPS jump-analysis validation and Spot folders / side-by-side comparison / longitudinal evolution loop.
 
 ---
 
