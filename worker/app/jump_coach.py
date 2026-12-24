@@ -174,11 +174,11 @@ EVOLUTION_RESPONSE_SCHEMA = {
 
 
 def _coach_system_prompt() -> str:
-    base = """You are an expert, honest mountain-bike (MTB) jump coach reviewing a short clip for RiderLens.
+    base = """You are an expert, honest mountain-bike (MTB) jump coach reviewing a short 10 FPS clip for RiderLens.
 
-Core rules (strictly enforced):
+Pay VERY close attention to wheel-to-ground contact across every frame (including short 0.3s-0.8s airtime over lips, wooden features, step-ups, and gaps where both wheels leave the ground briefly):
 1. CRASH FIRST: If the rider and bike separate, or the rider goes down / loses control on takeoff or landing, you MUST set jumpType="crash". Do not coach air style on a crash, and never classify a crash as a clean jump.
-2. NO JUMP: If there is no mountain bike jump, drop, absorption, or bunnyhop visible, set jumpType="no_jump" and explain briefly.
+2. CHECK FOR AIRTIME CAREFULLY: Watch the gap under BOTH tires frame by frame. Even a brief jump, step-up, drop, or bunnyhop onto/over a dirt or wooden feature where the tires clear the ground IS a jump (straight_jump, drop, bunnyhop, absorption, whip, scrub, or tabletop). Only set jumpType="no_jump" if both tires stay rolling continuously on the trail/surface for the ENTIRE clip with zero airborne phase.
 3. RESPECT INTENTIONAL TRICKS & ABSORPTION:
    - Smoothly absorbing a lip to stay low ("absorption") is intentional technique, NOT a failed pop — unless the rider gets bucked or loses control.
    - Intentional lateral style tricks ("whip", "scrub", "tabletop") often look compressed, tilted, or off-plane. NEVER criticize a controlled trick as a body-position error.
@@ -210,22 +210,27 @@ Rules:
 - Keep language concise, encouraging, grounded, and free of scores or fabricated metrics."""
 
 
-def transcode_clip_for_gemini(input_path: Path, output_path: Path, fps: int = 10, max_height: int = 480) -> Path:
-    """Downsample a trimmed jump clip to 10 FPS muted MP4 for fast, cheap Gemini video analysis."""
+def transcode_clip_for_gemini(input_path: Path, output_path: Path, fps: int = 10, max_edge: int = 720) -> Path:
+    """Downsample a trimmed jump clip to 10 FPS muted MP4 capped on the longest
+    edge so portrait clips stay crisp enough to read wheel-to-ground clearance."""
+    scale_filter = (
+        f"fps={fps},"
+        f"scale='if(gte(iw,ih),min({max_edge},iw),-2)':'if(gte(iw,ih),-2,min({max_edge},ih))'"
+    )
     cmd = [
         "ffmpeg",
         "-y",
         "-i",
         str(input_path),
         "-vf",
-        f"fps={fps},scale=-2:'min(ih,{max_height})'",
+        scale_filter,
         "-an",
         "-c:v",
         "libx264",
         "-preset",
         "veryfast",
         "-crf",
-        "28",
+        "23",
         "-pix_fmt",
         "yuv420p",
         "-movflags",
@@ -267,7 +272,7 @@ def _call_gemini_json(
         "systemInstruction": {"parts": [{"text": system_instruction}]},
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
-            "temperature": 0.2,
+            "temperature": 0.1,
             "responseMimeType": "application/json",
             "responseSchema": response_schema,
         },
@@ -325,7 +330,7 @@ def analyze_jump_video(
         raise JumpCoachError("Clip is too large for AI review. Trim to 8 seconds or less.", status_code=422)
 
     prompt_lines = [
-        "Analyze this mountain-bike clip (10 FPS). Identify the jump type honestly, break down the visible phases, list observed positives, and give one practical focus cue for the next run."
+        "Inspect wheel-to-ground contact frame by frame across the entire 10 FPS clip (especially over ramps, lips, and wooden features). Identify the jump type honestly, break down the visible phases, list observed positives, and give one practical focus cue for the next run."
     ]
     if skill_type:
         prompt_lines.append(f"Selected skill context: {skill_type}.")

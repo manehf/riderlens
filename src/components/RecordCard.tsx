@@ -1176,6 +1176,18 @@ export function RecordCard({
             {sharingLink ? "Preparing..." : onPublishShare ? "Share / QR" : "Share"}
           </Button>
         ) : null}
+        {record.status === "ready" && onReprocess ? (
+          <Button
+            icon={RefreshCcw}
+            variant="secondary"
+            size="sm"
+            accessibilityLabel="Rebuild or re-trim this record"
+            onPress={() => onReprocess(record)}
+            style={styles.actionButton}
+          >
+            Rebuild
+          </Button>
+        ) : null}
         {record.status === "ready" && onExportVideo ? (
           <Button
             icon={Download}
@@ -1188,18 +1200,6 @@ export function RecordCard({
             }}
             style={styles.iconAction}
           />
-        ) : null}
-        {record.status === "ready" && onReprocess ? (
-          <Button
-            icon={RefreshCcw}
-            variant="secondary"
-            size="sm"
-            accessibilityLabel="Rebuild or re-trim this record"
-            onPress={() => onReprocess(record)}
-            style={styles.rebuildButton}
-          >
-            Rebuild
-          </Button>
         ) : null}
         {record.status === "failed" && record.analysisRetryable === false && onReprocess ? (
           <Button
@@ -1229,16 +1229,6 @@ export function RecordCard({
             Rebuild
           </Button>
         ) : null}
-        {onDelete ? (
-          <Button
-            icon={Trash2}
-            variant="secondary"
-            size="sm"
-            accessibilityLabel="Delete this record"
-            onPress={() => onDelete(record)}
-            style={styles.iconAction}
-          />
-        ) : null}
       </View>
 
       {record.status === "ready" && onRequestCoachReview && onCorrectJumpType ? (
@@ -1248,6 +1238,22 @@ export function RecordCard({
             onRequestReview={onRequestCoachReview}
             onCorrectJumpType={onCorrectJumpType}
           />
+        </View>
+      ) : null}
+
+      {onDelete ? (
+        <View style={[styles.deleteFooter, flush && styles.sectionFlush]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Delete this record"
+            onPress={() => onDelete(record)}
+            style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
+          >
+            <Trash2 color={tokens.red} size={15} strokeWidth={2.3} />
+            <AppText size={13} weight="bold" color={tokens.red}>
+              Delete jump
+            </AppText>
+          </Pressable>
         </View>
       ) : null}
 
@@ -1706,7 +1712,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12
   },
   iconAction: {
-    width: 40
+    width: 42
+  },
+  deleteFooter: {
+    paddingTop: spacing.xs
+  },
+  deleteButton: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: tokens.redSoft,
+    backgroundColor: tokens.surface
+  },
+  deleteButtonPressed: {
+    backgroundColor: tokens.redSoft
   },
   zoomOverlay: {
     flex: 1,
