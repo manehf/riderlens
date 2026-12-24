@@ -189,6 +189,10 @@ export type JumpRecord = {
   /** Worker share identifier + revocation token kept locally for future unpublishing. */
   shareId?: string;
   shareDeleteToken?: string;
+  /** Provenance for jumps imported from a friend's shared link or QR code. */
+  origin?: "local" | "shared";
+  sourceShareId?: string;
+  sharedByName?: string;
   error?: string;
 };
 

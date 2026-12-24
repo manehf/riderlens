@@ -15,11 +15,12 @@ import Constants from "expo-constants";
 import { Plus } from "lucide-react-native";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform, Pressable, StyleSheet, View } from "react-native";
+import { AppState, Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 
 import { AppUpdatePrompt } from "./src/components/AppUpdatePrompt";
+import { ImportShareModal } from "./src/components/ImportShareModal";
 import { OnboardingModal } from "./src/components/OnboardingModal";
 import { AppText, Screen } from "./src/components/ui";
 import { useRiderLensMvp } from "./src/hooks/useRiderLensMvp";
@@ -27,6 +28,7 @@ import { checkForAppUpdate, dismissAppUpdate } from "./src/services/appUpdate";
 import type { AppUpdateNotice, MobilePlatform } from "./src/services/appVersion";
 import { prewarmAnalysisWorker } from "./src/services/analysisPrewarm";
 import { initializeProductAnalytics } from "./src/services/productAnalytics";
+import { parseShareIdFromUrl } from "./src/services/sharedImport";
 import { CaptureSheet } from "./src/screens/CaptureSheet";
 import { SessionsScreen } from "./src/screens/SessionsScreen";
 import { radius, shadows, spacing, tokens } from "./src/theme/tokens";
@@ -49,11 +51,25 @@ if (sentryDsn) {
 function App() {
   const [captureOpen, setCaptureOpen] = useState(false);
   const [appUpdate, setAppUpdate] = useState<AppUpdateNotice>();
+  const [pendingImportShareId, setPendingImportShareId] = useState<string | undefined>();
+  const [externalOpenRecordId, setExternalOpenRecordId] = useState<string | undefined>();
 
   // The app lives in portrait; fullscreen video unlocks rotation temporarily.
   useEffect(() => {
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
     void initializeProductAnalytics();
+  }, []);
+
+  // Listen for shared-jump deep links (riderlens://s/<id> and https://s.riderlens.app/<id>).
+  useEffect(() => {
+    function handleIncomingUrl(url: string | null) {
+      if (!url) return;
+      const shareId = parseShareIdFromUrl(url);
+      if (shareId) setPendingImportShareId(shareId);
+    }
+    void Linking.getInitialURL().then(handleIncomingUrl).catch(() => undefined);
+    const sub = Linking.addEventListener("url", ({ url }) => handleIncomingUrl(url));
+    return () => sub.remove();
   }, []);
   // "camera" = jump straight into recording when the sheet opens.
   const [captureIntent, setCaptureIntent] = useState<"camera" | undefined>();
@@ -172,7 +188,11 @@ function App() {
       <SafeAreaView style={styles.safeArea}>
         <StatusBar style="dark" />
         <Screen insetBottom={0}>
-          <SessionsScreen store={store} />
+          <SessionsScreen
+            store={store}
+            externalOpenRecordId={externalOpenRecordId}
+            onExternalOpenConsumed={() => setExternalOpenRecordId(undefined)}
+          />
           <View style={styles.fabWrap} pointerEvents="box-none">
             <Pressable
               accessibilityRole="button"
@@ -184,6 +204,17 @@ function App() {
             </Pressable>
           </View>
           <CaptureSheet store={store} visible={captureOpen} onClose={() => setCaptureOpen(false)} />
+          <ImportShareModal
+            shareId={pendingImportShareId}
+            existingRecord={
+              pendingImportShareId
+                ? store.records.find((record) => record.sourceShareId === pendingImportShareId)
+                : undefined
+            }
+            onImport={store.importSharedJump}
+            onOpenExisting={(recordId) => setExternalOpenRecordId(recordId)}
+            onClose={() => setPendingImportShareId(undefined)}
+          />
           <OnboardingModal
             visible={store.showOnboarding}
             proAvailable={store.analysisAccess.available}

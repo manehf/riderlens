@@ -3270,6 +3270,55 @@ def _render_share_page(share_id: str) -> HTMLResponse:
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
 
 
+@app.get("/s/{share_id}/manifest.json")
+def share_manifest(share_id: str):
+    """Public share manifest with resolved asset URLs for in-app import."""
+    _, meta = _load_share_meta(share_id)
+    clean_name = _share_asset_name(meta, "clean", "clip.mp4")
+    assets = meta.get("assets") if isinstance(meta.get("assets"), dict) else {}
+    raw_skeleton = assets.get("skeleton") if isinstance(assets, dict) else None
+    skeleton_name = (
+        raw_skeleton
+        if isinstance(raw_skeleton, str) and SHARE_ASSET_PATTERN.fullmatch(raw_skeleton)
+        else None
+    )
+    poster_name = _share_asset_name(meta, "poster", "poster.jpg")
+    raw_detail = assets.get("detail") if isinstance(assets, dict) else None
+    detail_name = (
+        raw_detail
+        if isinstance(raw_detail, str) and SHARE_ASSET_PATTERN.fullmatch(raw_detail)
+        else None
+    )
+    playback_name = _share_asset_name(meta, "playback", skeleton_name or clean_name)
+
+    urls: dict[str, str] = {
+        "clean": _share_public_url(share_id, clean_name),
+        "poster": _share_public_url(share_id, poster_name),
+        "playback": _share_public_url(share_id, playback_name),
+    }
+    if skeleton_name:
+        urls["skeleton"] = _share_public_url(share_id, skeleton_name)
+    if detail_name:
+        urls["detail"] = _share_public_url(share_id, detail_name)
+
+    payload = {
+        "schemaVersion": meta.get("schemaVersion", 1),
+        "shareId": share_id,
+        "createdAt": meta.get("createdAt"),
+        "skillType": meta.get("skillType", "regular_jump"),
+        "durationSeconds": _share_number(meta.get("durationSeconds")) or 0,
+        "sharedByName": meta.get("sharedByName") or meta.get("riderName") or None,
+        "flight": meta.get("flight") if isinstance(meta.get("flight"), dict) else None,
+        "events": meta.get("events") if isinstance(meta.get("events"), list) else [],
+        "urls": urls,
+    }
+    return Response(
+        content=json.dumps(payload),
+        media_type="application/json",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
 @app.get("/s/{share_id}/download")
 def download_shared_video(share_id: str):
     _, meta = _load_share_meta(share_id)

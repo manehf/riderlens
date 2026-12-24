@@ -295,3 +295,43 @@ def test_pre_manifest_share_page_still_renders(share_bucket):
     assert "Old client shared <em>this send</em>" in response.text
     assert f"{share_id}/clip.mp4" in response.text
     assert f"{share_id}/poster.jpg" in response.text
+    assert f"riderlens://s/{share_id}" in response.text
+
+
+def test_share_manifest_endpoint_returns_resolved_urls(share_bucket, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    share_id = "enrichedShare1234"
+    share_bucket.objects[f"{share_id}/meta.json"] = json.dumps(
+        {
+            "schemaVersion": 1,
+            "shareId": share_id,
+            "createdAt": "2026-12-24T10:00:00+00:00",
+            "skillType": "regular_jump",
+            "durationSeconds": 2.8,
+            "sharedByName": "António",
+            "events": [{"name": "takeoff", "time_seconds": 1.0, "why": "lip"}],
+            "assets": {
+                "clean": "clean.mp4",
+                "skeleton": "skeleton.mp4",
+                "poster": "poster.jpg",
+                "detail": "detail.json",
+                "playback": "skeleton.mp4",
+            },
+        }
+    ).encode()
+
+    response = client.get(f"/s/{share_id}/manifest.json")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["shareId"] == share_id
+    assert data["sharedByName"] == "António"
+    assert data["urls"]["clean"].endswith(f"/{share_id}/clean.mp4")
+    assert data["urls"]["skeleton"].endswith(f"/{share_id}/skeleton.mp4")
+    assert data["urls"]["detail"].endswith(f"/{share_id}/detail.json")
+    assert data["urls"]["poster"].endswith(f"/{share_id}/poster.jpg")
+
+
+def test_share_manifest_endpoint_404_when_missing(share_bucket):
+    response = client.get("/s/missingShare1234/manifest.json")
+    assert response.status_code == 404

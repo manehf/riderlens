@@ -1,4 +1,4 @@
-import type { CaptureEvent, FilmstripFrame, FlightEstimate, SeriesPoint } from "../types/domain";
+import type { CaptureEvent, FilmstripFrame, FlightEstimate, SeriesPoint, SkillType } from "../types/domain";
 import { getWorkerUrlCandidates } from "./analysisWorker";
 import { parseRetryAfter } from "./analysisRetry";
 import { getAnalysisTransport, nativeAnalysisSubmissionsEnabled, watchAnalysisBackground } from "./analysisTransport";
@@ -389,6 +389,82 @@ export type ShareLinkResult = {
   shareId?: string;
   deleteToken?: string;
 };
+
+export type EnrichedShareInput = {
+  cleanVideoUri: string;
+  skeletonVideoUri?: string;
+  posterUri?: string;
+  detailUri: string;
+  skillType?: SkillType;
+  flight?: FlightEstimate;
+  events?: CaptureEvent[];
+  sharedByName?: string;
+};
+
+function fileFormPart(uri: string, fallbackName: string, type: string) {
+  const name = uri.split("/").filter(Boolean).pop() ?? fallbackName;
+  return { uri, name: name.includes(".") ? name : fallbackName, type } as unknown as Blob;
+}
+
+/** Upload an enriched share package (clean clip + skeleton clip + poster +
+ * frame-by-frame detail.json) so friends who scan the QR or tap the link can
+ * import the full offline skeleton experience into their RiderLens library. */
+export async function createEnrichedShareLink(input: EnrichedShareInput): Promise<ShareLinkResult> {
+  const workerUrl = await resolveWorkerUrl();
+  if (!workerUrl) {
+    throw new Error("Could not reach the share service. Check your connection and retry.");
+  }
+  const formData = new FormData();
+  formData.append("clean_video", videoFormPart(input.cleanVideoUri));
+  if (input.skeletonVideoUri) {
+    formData.append("skeleton_video", videoFormPart(input.skeletonVideoUri));
+  }
+  if (input.posterUri) {
+    formData.append("poster", fileFormPart(input.posterUri, "poster.jpg", "image/jpeg"));
+  }
+  formData.append("detail", fileFormPart(input.detailUri, "detail.json", "application/json"));
+  if (input.skillType) {
+    formData.append("skill_type", input.skillType);
+  }
+  if (input.flight) {
+    formData.append("flight_json", JSON.stringify(input.flight));
+  }
+  if (input.events && input.events.length > 0) {
+    formData.append("events_json", JSON.stringify(input.events));
+  }
+  if (input.sharedByName?.trim()) {
+    formData.append("shared_by_name", input.sharedByName.trim());
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120_000);
+  try {
+    const response = await fetch(`${workerUrl}/share`, {
+      method: "POST",
+      headers: workerHeaders(),
+      body: formData,
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      throw new WorkerResponseError(await readDetail(response), response.status);
+    }
+    const payload = (await response.json()) as {
+      id?: string;
+      shareUrl?: string;
+      deleteToken?: string;
+    };
+    if (!payload.shareUrl) {
+      throw new Error("The share service returned no link.");
+    }
+    return {
+      shareUrl: payload.shareUrl,
+      shareId: typeof payload.id === "string" ? payload.id : undefined,
+      deleteToken: typeof payload.deleteToken === "string" ? payload.deleteToken : undefined
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 /** Publish an explicitly shared clip and return its public page URL plus
  * revocation metadata. `sharedByName` is opt-in and never sent unless provided. */

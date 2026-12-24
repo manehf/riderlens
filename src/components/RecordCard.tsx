@@ -42,11 +42,14 @@ import { loadRecordDetail } from "../services/recordStore";
 import { radius, spacing, tokens } from "../theme/tokens";
 import type { FilmstripFrame, JumpRecord, JumpRecordDetail } from "../types/domain";
 import { AppText, Button, Card, Chip, NumberText } from "./ui";
+import { ShareJumpModal } from "./ShareJumpModal";
 
 type RecordCardProps = {
   record: JumpRecord;
   onExportVideo?: (record: JumpRecord, preferSkeleton?: boolean) => Promise<void>;
   onShareLink?: (record: JumpRecord) => Promise<void>;
+  onPublishShare?: (record: JumpRecord, includeName: boolean) => Promise<string>;
+  profileName?: string;
   onRetry?: (record: JumpRecord) => void;
   /** Reopen the trim step to fix rotation or the window and rebuild the record. */
   onReprocess?: (record: JumpRecord) => void;
@@ -947,6 +950,8 @@ export function RecordCard({
   record,
   onExportVideo,
   onShareLink,
+  onPublishShare,
+  profileName,
   onRetry,
   onDelete,
   onReprocess,
@@ -961,6 +966,7 @@ export function RecordCard({
   const [mode, setMode] = useState<ViewerMode>("skeleton");
   const [fullscreen, setFullscreen] = useState(false);
   const [sharingLink, setSharingLink] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [retryClock, setRetryClock] = useState(Date.now());
   const waitingForServer = Boolean(record.analysisJobId) && record.status !== "ready" && record.status !== "failed";
   const retrySeconds = Math.max(0, Math.ceil(((record.analysisNextRetryAt ?? 0) - retryClock) / 1000));
@@ -1145,19 +1151,24 @@ export function RecordCard({
       ) : null}
 
       <View style={[styles.actions, flush && styles.sectionFlush]}>
-        {record.status === "ready" && onShareLink ? (
+        {record.status === "ready" && (onPublishShare || onShareLink) ? (
           <Button
             icon={Share2}
             variant="secondary"
             size="sm"
             disabled={sharingLink}
             onPress={() => {
+              if (onPublishShare) {
+                setShareModalOpen(true);
+                return;
+              }
+              if (!onShareLink) return;
               setSharingLink(true);
               void onShareLink(record).finally(() => setSharingLink(false));
             }}
             style={styles.actionButton}
           >
-            {sharingLink ? "Preparing..." : "Share"}
+            {sharingLink ? "Preparing..." : onPublishShare ? "Share / QR" : "Share"}
           </Button>
         ) : null}
         {record.status === "ready" && onExportVideo ? (
@@ -1293,6 +1304,15 @@ export function RecordCard({
           ) : null}
         </Pressable>
       </Modal>
+      {onPublishShare ? (
+        <ShareJumpModal
+          visible={shareModalOpen}
+          record={record}
+          profileName={profileName}
+          onPublishShare={onPublishShare}
+          onClose={() => setShareModalOpen(false)}
+        />
+      ) : null}
     </Card>
   );
 }

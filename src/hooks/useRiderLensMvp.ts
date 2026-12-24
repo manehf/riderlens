@@ -25,6 +25,7 @@ import {
 } from "../services/analysisAllowance";
 import type { PaywallContext } from "../services/revenueCat";
 import {
+  createEnrichedShareLink,
   createShareLink,
   isAnalysisWorkerReachable,
   processRecord,
@@ -60,6 +61,7 @@ import {
   saveRecords
 } from "../services/recordStore";
 import { createSetupShareText } from "../services/setupShare";
+import { importSharedJumpFiles, type SharedJumpManifest } from "../services/sharedImport";
 import { loadOnboardingCompleted, saveOnboardingCompleted, shouldShowOnboarding } from "../services/onboarding";
 import { deleteLibraryVideo, persistVideoToLibrary } from "../services/videoLibrary";
 import type { GarageState, JumpRecord, PermissionLevel, RiderProfile, SkillType, ToolMeasurement } from "../types/domain";
@@ -128,6 +130,8 @@ export type RiderLensStore = {
   saveProfile: (updates: Partial<RiderProfile>) => void;
   exportRecordVideo: (record: JumpRecord, preferSkeleton?: boolean) => Promise<void>;
   shareRecordLink: (record: JumpRecord) => Promise<void>;
+  publishRecordShare: (record: JumpRecord, includeName: boolean) => Promise<string>;
+  importSharedJump: (manifest: SharedJumpManifest, optionalTag?: string) => Promise<JumpRecord>;
   uploadVideoFromLibrary: () => Promise<void>;
   showOnboarding: boolean;
   completeOnboarding: () => void;
@@ -817,6 +821,76 @@ export function useRiderLensMvp(): RiderLensStore {
     });
   }, []);
 
+  const publishRecordShare = useCallback(
+    async (record: JumpRecord, includeName: boolean): Promise<string> => {
+      if (record.shareUrl) return record.shareUrl;
+      const savedName = includeName ? profile.name?.trim() || undefined : undefined;
+      const published =
+        record.clipUri && record.detailUri
+          ? await createEnrichedShareLink({
+              cleanVideoUri: record.clipUri,
+              skeletonVideoUri: record.skeletonClipUri,
+              posterUri: record.posterUri,
+              detailUri: record.detailUri,
+              skillType: record.skillType,
+              flight: record.flight,
+              events: record.events,
+              sharedByName: savedName
+            })
+          : await (async () => {
+              const uri = record.skeletonClipUri ?? record.clipUri;
+              if (!uri) throw new Error("This record has no processed clip.");
+              return createShareLink(uri, record.flight?.airtimeSeconds, savedName);
+            })();
+
+      updateRecord(record.id, (current) => ({
+        ...current,
+        shareUrl: published.shareUrl,
+        shareId: published.shareId,
+        shareDeleteToken: published.deleteToken
+      }));
+      return published.shareUrl;
+    },
+    [profile.name, updateRecord]
+  );
+
+  const importSharedJump = useCallback(
+    async (manifest: SharedJumpManifest, optionalTag?: string): Promise<JumpRecord> => {
+      const existing = recordsRef.current.find((item) => item.sourceShareId === manifest.shareId);
+      if (existing) return existing;
+
+      const recordId = createId("record");
+      const files = await importSharedJumpFiles(recordId, manifest);
+      const cleanedTag = optionalTag?.trim();
+      const record: JumpRecord = {
+        id: recordId,
+        createdAt: new Date().toISOString(),
+        skillType: manifest.skillType,
+        status: "ready",
+        sourceVideoUri: files.sourceVideoUri,
+        sourceDurationSeconds: manifest.durationSeconds,
+        windowStart: 0,
+        windowEnd: manifest.durationSeconds,
+        aiWindow: false,
+        events: manifest.events.length > 0 ? manifest.events : undefined,
+        flight: manifest.flight,
+        clipUri: files.clipUri,
+        skeletonClipUri: files.skeletonClipUri,
+        posterUri: files.posterUri,
+        detailUri: files.detailUri,
+        tags: cleanedTag ? [cleanedTag] : undefined,
+        origin: "shared",
+        sourceShareId: manifest.shareId,
+        sharedByName: manifest.sharedByName
+      };
+
+      setRecords((current) => [record, ...current]);
+      await saveRecords(recordsRef.current);
+      return record;
+    },
+    [setRecords]
+  );
+
   const shareRecordLink = useCallback(
     async (record: JumpRecord) => {
       try {
@@ -1064,6 +1138,8 @@ export function useRiderLensMvp(): RiderLensStore {
     saveProfile,
     exportRecordVideo,
     shareRecordLink,
+    publishRecordShare,
+    importSharedJump,
     uploadVideoFromLibrary,
     showOnboarding,
     completeOnboarding,

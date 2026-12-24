@@ -16,6 +16,8 @@ import type { JumpRecord } from "../types/domain";
 
 type SessionsScreenProps = {
   store: RiderLensStore;
+  externalOpenRecordId?: string;
+  onExternalOpenConsumed?: () => void;
 };
 
 // One active tag filter at a time. Records are phone-scale (tens, not
@@ -29,10 +31,16 @@ function matchesFilter(record: JumpRecord, filter: string | undefined): boolean 
   return recordTags(record).some((tag) => tag.toLowerCase() === filter.toLowerCase());
 }
 
-export function SessionsScreen({ store }: SessionsScreenProps) {
+export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenConsumed }: SessionsScreenProps) {
   const [filter, setFilter] = useState<string | undefined>();
   // The library is just the grid; a tapped record opens in a full-screen sheet.
   const [openRecordId, setOpenRecordId] = useState<string | undefined>();
+
+  useEffect(() => {
+    if (!externalOpenRecordId) return;
+    setOpenRecordId(externalOpenRecordId);
+    onExternalOpenConsumed?.();
+  }, [externalOpenRecordId, onExternalOpenConsumed]);
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -314,6 +322,8 @@ export function SessionsScreen({ store }: SessionsScreenProps) {
                 flush
                 onExportVideo={store.exportRecordVideo}
                 onShareLink={store.shareRecordLink}
+                onPublishShare={store.publishRecordShare}
+                profileName={store.profile.name}
                 onRetry={(record) => store.retryRecord(record.id)}
                 onReprocess={(record) => {
                   setOpenRecordId(undefined);
