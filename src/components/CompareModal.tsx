@@ -6,11 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Film,
-  Minus,
+  Link2,
   Pause,
   PersonStanding,
   Play,
-  Plus,
   RotateCcw,
   X
 } from "lucide-react-native";
@@ -51,6 +50,7 @@ type CompareModalProps = {
 };
 
 type ViewerMode = "skeleton" | "video";
+type ControlTarget = "both" | "a" | "b";
 
 const PLAYBACK_SPEEDS = [1, 0.5, 0.25];
 const FRAME_WINDOW = 3;
@@ -93,6 +93,7 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
   const isLandscape = width > height;
 
   const [mode, setMode] = useState<ViewerMode>("skeleton");
+  const [controlTarget, setControlTarget] = useState<ControlTarget>("both");
   const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -101,11 +102,18 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
   const [framesB, setFramesB] = useState<FilmstripFrame[]>([]);
   const [anchorA, setAnchorA] = useState(0);
   const [anchorB, setAnchorB] = useState(0);
+  const [defaultAnchorA, setDefaultAnchorA] = useState(0);
   const [defaultAnchorB, setDefaultAnchorB] = useState(0);
   const [deltaSeconds, setDeltaSeconds] = useState(0);
 
   const deltaRef = useRef(0);
   deltaRef.current = deltaSeconds;
+  const anchorARef = useRef(0);
+  anchorARef.current = anchorA;
+  const anchorBRef = useRef(0);
+  anchorBRef.current = anchorB;
+  const controlTargetRef = useRef<ControlTarget>("both");
+  controlTargetRef.current = controlTarget;
   const playingRef = useRef(false);
   playingRef.current = playing;
 
@@ -148,7 +156,10 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
       setFramesB(nextFramesB);
       setAnchorA(nextAnchorA);
       setAnchorB(nextAnchorB);
+      setDefaultAnchorA(nextAnchorA);
       setDefaultAnchorB(nextAnchorB);
+      setControlTarget("both");
+      controlTargetRef.current = "both";
       // Start at the shared beginning so Play runs through approach → takeoff → landing.
       const range = computeSyncRange(
         nextFramesA,
@@ -183,10 +194,14 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     [anchorA, anchorB, framesA, framesB, recordA?.windowEnd, recordA?.windowStart, recordB?.windowEnd, recordB?.windowStart]
   );
 
-  const stepSeconds = useMemo(
-    () => Math.min(computeFrameStepSeconds(framesA), computeFrameStepSeconds(framesB)),
-    [framesA, framesB]
-  );
+  const startA = framesA[0]?.t ?? recordA?.windowStart ?? 0;
+  const endA = Math.max(startA + 0.05, framesA[framesA.length - 1]?.t ?? recordA?.windowEnd ?? 1);
+  const startB = framesB[0]?.t ?? recordB?.windowStart ?? 0;
+  const endB = Math.max(startB + 0.05, framesB[framesB.length - 1]?.t ?? recordB?.windowEnd ?? 1);
+
+  const stepSecondsA = useMemo(() => computeFrameStepSeconds(framesA), [framesA]);
+  const stepSecondsB = useMemo(() => computeFrameStepSeconds(framesB), [framesB]);
+  const stepSeconds = useMemo(() => Math.min(stepSecondsA, stepSecondsB), [stepSecondsA, stepSecondsB]);
 
   const synced = useMemo(
     () =>
@@ -271,22 +286,23 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     let playingA = false;
     let playingB = false;
 
-    const syncNativePlayers = (nextDelta: number, forceSeek: boolean) => {
+    const syncNativePlayers = (nextDelta: number, nextAnchorA: number, nextAnchorB: number, forceSeek: boolean) => {
       if (!useNativeDualPlayback) return;
+      const target = controlTargetRef.current;
       const state = computeSyncedPairState({
         framesA,
-        anchorA,
+        anchorA: nextAnchorA,
         windowStartA: recordA?.windowStart ?? 0,
         windowEndA: recordA?.windowEnd ?? 1,
         framesB,
-        anchorB,
+        anchorB: nextAnchorB,
         windowStartB: recordB?.windowStart ?? 0,
         windowEndB: recordB?.windowEnd ?? 1,
         deltaSeconds: nextDelta
       });
 
-      const activeA = !state.a.beforeStart && !state.a.afterEnd;
-      const activeB = !state.b.beforeStart && !state.b.afterEnd;
+      const activeA = target !== "b" && !state.a.beforeStart && !state.a.afterEnd;
+      const activeB = target !== "a" && !state.b.beforeStart && !state.b.afterEnd;
 
       try {
         if (activeA) {
@@ -327,24 +343,48 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
       }
     };
 
-    syncNativePlayers(deltaRef.current, true);
+    syncNativePlayers(deltaRef.current, anchorARef.current, anchorBRef.current, true);
 
-    const intervalMs = useNativeDualPlayback ? 45 : Math.max(16, Math.round((stepSeconds * 1000) / speed));
+    const activeStep = controlTarget === "a" ? stepSecondsA : controlTarget === "b" ? stepSecondsB : stepSeconds;
+    const intervalMs = useNativeDualPlayback ? 45 : Math.max(16, Math.round((activeStep * 1000) / speed));
     const timer = setInterval(() => {
       if (!playingRef.current) return;
       const now = Date.now();
       const dt = ((now - lastTick) / 1000) * speed;
       lastTick = now;
 
-      let next = deltaRef.current + dt;
+      const target = controlTargetRef.current;
       let looped = false;
-      if (next >= range.maxDelta) {
-        next = range.minDelta;
-        looped = true;
+      if (target === "a") {
+        let nextTimeA = anchorARef.current + deltaRef.current + dt;
+        if (nextTimeA >= endA) {
+          nextTimeA = startA;
+          looped = true;
+        }
+        const nextAnchorA = nextTimeA - deltaRef.current;
+        anchorARef.current = nextAnchorA;
+        setAnchorA(nextAnchorA);
+        syncNativePlayers(deltaRef.current, nextAnchorA, anchorBRef.current, looped);
+      } else if (target === "b") {
+        let nextTimeB = anchorBRef.current + deltaRef.current + dt;
+        if (nextTimeB >= endB) {
+          nextTimeB = startB;
+          looped = true;
+        }
+        const nextAnchorB = nextTimeB - deltaRef.current;
+        anchorBRef.current = nextAnchorB;
+        setAnchorB(nextAnchorB);
+        syncNativePlayers(deltaRef.current, anchorARef.current, nextAnchorB, looped);
+      } else {
+        let next = deltaRef.current + dt;
+        if (next >= range.maxDelta) {
+          next = range.minDelta;
+          looped = true;
+        }
+        deltaRef.current = next;
+        setDeltaSeconds(next);
+        syncNativePlayers(next, anchorARef.current, anchorBRef.current, looped);
       }
-      deltaRef.current = next;
-      setDeltaSeconds(next);
-      syncNativePlayers(next, looped);
     }, intervalMs);
 
     return () => {
@@ -361,8 +401,9 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
       }
     };
   }, [
-    anchorA,
-    anchorB,
+    controlTarget,
+    endA,
+    endB,
     framesA,
     framesB,
     playerA,
@@ -375,42 +416,90 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     recordB?.windowEnd,
     recordB?.windowStart,
     speed,
+    startA,
+    startB,
     stepSeconds,
+    stepSecondsA,
+    stepSecondsB,
     useNativeDualPlayback,
     visible
   ]);
 
-  const stepBoth = useCallback(
-    (framesDelta: number) => {
+  const selectControlTarget = useCallback(
+    (next: ControlTarget) => {
       setPlaying(false);
-      setDeltaSeconds((current) => clampDelta(current + framesDelta * stepSeconds, range));
+      if (next === "both" && controlTargetRef.current !== "both") {
+        // Lock the currently aligned A & B frames as the new delta = 0 sync origin with zero frame jump.
+        const lockedA = synced.a.sourceTime;
+        const lockedB = synced.b.sourceTime;
+        anchorARef.current = lockedA;
+        anchorBRef.current = lockedB;
+        deltaRef.current = 0;
+        setAnchorA(lockedA);
+        setAnchorB(lockedB);
+        setDeltaSeconds(0);
+      }
+      controlTargetRef.current = next;
+      setControlTarget(next);
     },
-    [range, stepSeconds]
+    [synced.a.sourceTime, synced.b.sourceTime]
   );
 
-  const nudgeB = useCallback(
+  const stepActive = useCallback(
     (framesDelta: number) => {
       setPlaying(false);
-      const stepB = computeFrameStepSeconds(framesB);
-      setAnchorB((current) => current + framesDelta * stepB);
+      const target = controlTargetRef.current;
+      if (target === "a") {
+        const nextTimeA = Math.max(startA, Math.min(endA, anchorARef.current + deltaRef.current + framesDelta * stepSecondsA));
+        const nextAnchorA = nextTimeA - deltaRef.current;
+        anchorARef.current = nextAnchorA;
+        setAnchorA(nextAnchorA);
+        return;
+      }
+      if (target === "b") {
+        const nextTimeB = Math.max(startB, Math.min(endB, anchorBRef.current + deltaRef.current + framesDelta * stepSecondsB));
+        const nextAnchorB = nextTimeB - deltaRef.current;
+        anchorBRef.current = nextAnchorB;
+        setAnchorB(nextAnchorB);
+        return;
+      }
+      const next = clampDelta(deltaRef.current + framesDelta * stepSeconds, range);
+      deltaRef.current = next;
+      setDeltaSeconds(next);
     },
-    [framesB]
+    [endA, endB, range, startA, startB, stepSeconds, stepSecondsA, stepSecondsB]
   );
 
-  const resetSyncB = useCallback(() => {
+  const resetSync = useCallback(() => {
     setPlaying(false);
+    anchorARef.current = defaultAnchorA;
+    anchorBRef.current = defaultAnchorB;
+    setAnchorA(defaultAnchorA);
     setAnchorB(defaultAnchorB);
-  }, [defaultAnchorB]);
+    controlTargetRef.current = "both";
+    setControlTarget("both");
+  }, [defaultAnchorA, defaultAnchorB]);
 
   const togglePlay = useCallback(() => {
     setPlaying((current) => {
-      if (!current && deltaRef.current >= range.maxDelta - 0.02) {
-        deltaRef.current = range.minDelta;
-        setDeltaSeconds(range.minDelta);
+      if (!current) {
+        const target = controlTargetRef.current;
+        if (target === "a" && anchorARef.current + deltaRef.current >= endA - 0.02) {
+          const resetA = startA - deltaRef.current;
+          anchorARef.current = resetA;
+          setAnchorA(resetA);
+        } else if (target === "b" && anchorBRef.current + deltaRef.current >= endB - 0.02) {
+          const resetB = startB - deltaRef.current;
+          anchorBRef.current = resetB;
+          setAnchorB(resetB);
+        } else if (target === "both" && deltaRef.current >= range.maxDelta - 0.02) {
+          deltaRef.current = range.minDelta;
+          setDeltaSeconds(range.minDelta);
+        }
       }
       return !current;
     });
-  }, [range.maxDelta, range.minDelta]);
+  }, [endA, endB, range.maxDelta, range.minDelta, startA, startB]);
 
   const cycleSpeed = useCallback(() => {
     setSpeed((current) => {
@@ -425,13 +514,31 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
   trackWidthRef.current = trackWidth;
   const rangeRef = useRef(range);
   rangeRef.current = range;
+  const boundsRef = useRef({ startA, endA, startB, endB });
+  boundsRef.current = { startA, endA, startB, endB };
 
   const seekFromTrackX = useCallback((x: number) => {
     const w = trackWidthRef.current;
     if (w <= 0) return;
     const ratio = Math.max(0, Math.min(1, x / w));
-    const r = rangeRef.current;
     setPlaying(false);
+    const target = controlTargetRef.current;
+    const bounds = boundsRef.current;
+    if (target === "a") {
+      const targetTimeA = bounds.startA + ratio * (bounds.endA - bounds.startA);
+      const nextAnchorA = targetTimeA - deltaRef.current;
+      anchorARef.current = nextAnchorA;
+      setAnchorA(nextAnchorA);
+      return;
+    }
+    if (target === "b") {
+      const targetTimeB = bounds.startB + ratio * (bounds.endB - bounds.startB);
+      const nextAnchorB = targetTimeB - deltaRef.current;
+      anchorBRef.current = nextAnchorB;
+      setAnchorB(nextAnchorB);
+      return;
+    }
+    const r = rangeRef.current;
     const next = r.minDelta + ratio * r.spanSeconds;
     deltaRef.current = next;
     setDeltaSeconds(next);
@@ -448,9 +555,20 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
     [seekFromTrackX]
   );
 
-  const progressRatio = range.spanSeconds > 0 ? Math.max(0, Math.min(1, (deltaSeconds - range.minDelta) / range.spanSeconds)) : 0;
+  const progressRatio =
+    controlTarget === "a"
+      ? Math.max(0, Math.min(1, (synced.a.sourceTime - startA) / (endA - startA)))
+      : controlTarget === "b"
+        ? Math.max(0, Math.min(1, (synced.b.sourceTime - startB) / (endB - startB)))
+        : range.spanSeconds > 0
+          ? Math.max(0, Math.min(1, (deltaSeconds - range.minDelta) / range.spanSeconds))
+          : 0;
   const zeroRatio = range.spanSeconds > 0 ? Math.max(0, Math.min(1, (0 - range.minDelta) / range.spanSeconds)) : 0;
-  const bOffsetFromDefault = anchorB - defaultAnchorB;
+  const relativeOffsetFromDefault = (anchorB - anchorA) - (defaultAnchorB - defaultAnchorA);
+  const hasCustomAlignment =
+    Math.abs(relativeOffsetFromDefault) > 0.005 ||
+    Math.abs(anchorA - defaultAnchorA) > 0.005 ||
+    Math.abs(anchorB - defaultAnchorB) > 0.005;
 
   if (!recordA || !recordB) return null;
 
@@ -535,7 +653,16 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
         ) : (
           <View style={[styles.stage, isLandscape && styles.stageLandscape]}>
             {/* Pane A */}
-            <View style={styles.pane}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={controlTarget === "a" ? "Lock both jumps together" : "Adjust only jump A"}
+              onPress={() => selectControlTarget(controlTarget === "a" ? "both" : "a")}
+              style={[
+                styles.pane,
+                controlTarget === "a" && styles.paneActiveA,
+                controlTarget === "b" && styles.paneFrozen
+              ]}
+            >
               <View style={styles.viewport}>
                 {mode === "skeleton" && framesA.length > 0 ? (
                   <CompareFrameWindow frames={framesA} index={synced.a.index} />
@@ -563,10 +690,19 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
                   </NumberText>
                 </View>
               </View>
-            </View>
+            </Pressable>
 
             {/* Pane B */}
-            <View style={styles.pane}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={controlTarget === "b" ? "Lock both jumps together" : "Adjust only jump B"}
+              onPress={() => selectControlTarget(controlTarget === "b" ? "both" : "b")}
+              style={[
+                styles.pane,
+                controlTarget === "b" && styles.paneActiveB,
+                controlTarget === "a" && styles.paneFrozen
+              ]}
+            >
               <View style={styles.viewport}>
                 {mode === "skeleton" && framesB.length > 0 ? (
                   <CompareFrameWindow frames={framesB} index={synced.b.index} />
@@ -594,42 +730,63 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
                   </NumberText>
                 </View>
               </View>
-            </View>
+            </Pressable>
           </View>
         )}
 
-        {/* Sync alignment bar for Clip B */}
+        {/* Control target bar: Both locked together, or adjust A / B individually */}
         <View style={styles.syncRow}>
-          <View style={styles.syncLabelGroup}>
-            <AppText size={11} weight="bold" color={tokens.surfaceMuted}>
-              ALIGN B
-            </AppText>
-            <NumberText size={11} weight="bold" color={Math.abs(bOffsetFromDefault) > 0.005 ? tokens.electric : tokens.surfaceMuted}>
-              {formatSignedSeconds(bOffsetFromDefault)}
-            </NumberText>
+          <View style={styles.targetSegmented}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: controlTarget === "both" }}
+              onPress={() => selectControlTarget("both")}
+              style={[styles.targetPill, controlTarget === "both" && styles.targetPillActive]}
+            >
+              <Link2 color={controlTarget === "both" ? tokens.graphite : tokens.surface} size={12} strokeWidth={2.5} />
+              <AppText size={11} weight="bold" color={controlTarget === "both" ? tokens.graphite : tokens.surface}>
+                Both
+              </AppText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: controlTarget === "a" }}
+              onPress={() => selectControlTarget("a")}
+              style={[styles.targetPill, controlTarget === "a" && styles.targetPillActive]}
+            >
+              <AppText size={11} weight="bold" color={controlTarget === "a" ? tokens.graphite : tokens.surface}>
+                Jump A
+              </AppText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: controlTarget === "b" }}
+              onPress={() => selectControlTarget("b")}
+              style={[styles.targetPill, controlTarget === "b" && styles.targetPillActiveB]}
+            >
+              <AppText size={11} weight="bold" color={controlTarget === "b" ? tokens.graphite : tokens.surface}>
+                Jump B
+              </AppText>
+            </Pressable>
           </View>
+
           <View style={styles.syncButtons}>
-            <HoldableButton label="Nudge jump B earlier by 1 frame" onPress={() => nudgeB(-1)} style={styles.nudgeBtn}>
-              <Minus color={tokens.surface} size={14} strokeWidth={2.5} />
-              <AppText size={11} weight="bold" color={tokens.surface}>
-                1f
-              </AppText>
-            </HoldableButton>
-            <HoldableButton label="Nudge jump B later by 1 frame" onPress={() => nudgeB(1)} style={styles.nudgeBtn}>
-              <Plus color={tokens.surface} size={14} strokeWidth={2.5} />
-              <AppText size={11} weight="bold" color={tokens.surface}>
-                1f
-              </AppText>
-            </HoldableButton>
-            {Math.abs(bOffsetFromDefault) > 0.005 ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Reset jump B alignment" onPress={resetSyncB} style={styles.resetSyncBtn}>
+            <AppText size={11} weight="semi" color={controlTarget === "both" ? tokens.surfaceMuted : tokens.electric}>
+              {controlTarget === "both"
+                ? "Synced"
+                : controlTarget === "a"
+                  ? "Adjust A"
+                  : "Adjust B"}
+            </AppText>
+            {hasCustomAlignment ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Reset alignment" onPress={resetSync} style={styles.resetSyncBtn}>
                 <RotateCcw color={tokens.electric} size={13} strokeWidth={2.4} />
               </Pressable>
             ) : null}
           </View>
         </View>
 
-        {/* Unified Scrubber */}
+        {/* Scrubber (drives Both, Jump A, or Jump B based on selection) */}
         <View style={styles.scrubberWrap}>
           <View
             style={styles.scrubberTrackHit}
@@ -638,7 +795,9 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
           >
             <View style={styles.scrubberTrack}>
               <View style={[styles.scrubberFill, { width: `${progressRatio * 100}%` }]} />
-              <View style={[styles.scrubberZeroTick, { left: `${zeroRatio * 100}%` }]} />
+              {controlTarget === "both" ? (
+                <View style={[styles.scrubberZeroTick, { left: `${zeroRatio * 100}%` }]} />
+              ) : null}
               <View style={[styles.scrubberThumb, { left: `${progressRatio * 100}%` }]} />
             </View>
           </View>
@@ -647,7 +806,7 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
         {/* Transport Bar */}
         <View style={styles.transportRow}>
           <View style={styles.transportGroup}>
-            <HoldableButton label="Previous frame" onPress={() => stepBoth(-1)} style={styles.transportBtn}>
+            <HoldableButton label="Previous frame" onPress={() => stepActive(-1)} style={styles.transportBtn}>
               <ChevronLeft color={tokens.surface} size={20} strokeWidth={2.4} />
             </HoldableButton>
             <Pressable
@@ -662,7 +821,7 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
                 <Play color={tokens.graphite} size={20} strokeWidth={2.6} />
               )}
             </Pressable>
-            <HoldableButton label="Next frame" onPress={() => stepBoth(1)} style={styles.transportBtn}>
+            <HoldableButton label="Next frame" onPress={() => stepActive(1)} style={styles.transportBtn}>
               <ChevronRight color={tokens.surface} size={20} strokeWidth={2.4} />
             </HoldableButton>
           </View>
@@ -683,10 +842,14 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
             </Pressable>
             <View style={styles.deltaBadge}>
               <AppText size={9} weight="bold" color={tokens.surfaceMuted}>
-                SYNC
+                {controlTarget === "both" ? "SYNC" : controlTarget === "a" ? "JUMP A" : "JUMP B"}
               </AppText>
-              <NumberText size={11} weight="bold" color={tokens.electric}>
-                {formatSignedSeconds(deltaSeconds)}
+              <NumberText size={11} weight="bold" color={controlTarget === "b" ? tokens.surface : tokens.electric}>
+                {controlTarget === "both"
+                  ? formatSignedSeconds(deltaSeconds)
+                  : controlTarget === "a"
+                    ? `${synced.a.sourceTime.toFixed(2)}s`
+                    : `${synced.b.sourceTime.toFixed(2)}s`}
               </NumberText>
             </View>
           </View>
@@ -815,8 +978,19 @@ const styles = StyleSheet.create({
   pane: {
     flex: 1,
     borderRadius: radius.sm,
+    borderWidth: 2,
+    borderColor: "transparent",
     overflow: "hidden",
     backgroundColor: "#000000"
+  },
+  paneActiveA: {
+    borderColor: tokens.electric
+  },
+  paneActiveB: {
+    borderColor: tokens.surface
+  },
+  paneFrozen: {
+    opacity: 0.72
   },
   viewport: {
     flex: 1
@@ -858,26 +1032,35 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm
+    paddingTop: spacing.sm,
+    gap: spacing.sm
   },
-  syncLabelGroup: {
+  targetSegmented: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: radius.pill,
+    padding: 3,
+    gap: 2
+  },
+  targetPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill
+  },
+  targetPillActive: {
+    backgroundColor: tokens.electric
+  },
+  targetPillActiveB: {
+    backgroundColor: tokens.surface
   },
   syncButtons: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs
-  },
-  nudgeBtn: {
-    minHeight: 32,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(255,255,255,0.14)"
   },
   resetSyncBtn: {
     width: 32,
