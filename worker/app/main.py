@@ -43,6 +43,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from .pose_engine import create_pose_engine
+from .jump_coach import (
+    EvolutionRequest,
+    JumpCoachError,
+    analyze_jump_video,
+    synthesize_evolution,
+)
 from .motion import analyze_motion, public_motion_data
 from .motion_jobs import MotionJobs
 from .performance import capture_profile, profiled, stage, timed
@@ -3268,6 +3274,35 @@ def _render_share_page(share_id: str) -> HTMLResponse:
     for token, value in replacements.items():
         html = html.replace(token, value)
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
+
+
+@app.post("/coach/jump", dependencies=PROTECTED)
+def coach_jump(
+    video: UploadFile = File(...),
+    user_intent: str | None = Form(None),
+    skill_type: SkillType | None = Form(None),
+):
+    """Run Gemini 10-FPS video review on a trimmed jump clip."""
+    max_bytes = int(os.getenv("RIDERLENS_MAX_COACH_VIDEO_BYTES", str(32 * 1024 * 1024)))
+    cleaned_intent = (user_intent or "").strip()[:32] or None
+    with tempfile.TemporaryDirectory(prefix="riderlens-coach-upload-") as temporary:
+        video_path = FilePath(temporary) / "input.mp4"
+        _save_share_upload(video, video_path, max_bytes, "Jump clip")
+        try:
+            review = analyze_jump_video(video_path, user_intent=cleaned_intent, skill_type=skill_type)
+        except JumpCoachError as error:
+            raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return review.model_dump(exclude_none=True)
+
+
+@app.post("/coach/evolution", dependencies=PROTECTED)
+def coach_evolution(payload: EvolutionRequest):
+    """Synthesize progression trends across 2-15 chronological AI-reviewed runs."""
+    try:
+        report = synthesize_evolution(payload)
+    except JumpCoachError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return report.model_dump(exclude_none=True)
 
 
 @app.get("/s/{share_id}/manifest.json")

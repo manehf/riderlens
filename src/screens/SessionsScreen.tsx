@@ -1,9 +1,10 @@
-import { Columns2, FileVideo, Settings, Sparkles, X } from "lucide-react-native";
+import { Columns2, FileVideo, Settings, Sparkles, TrendingUp, X } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CompareModal } from "../components/CompareModal";
+import { EvolutionModal } from "../components/EvolutionModal";
 import { RecordCard } from "../components/RecordCard";
 import { SettingsSheet } from "./SettingsSheet";
 import { AppText, BrandHeader, Card, Chip, NumberText } from "../components/ui";
@@ -43,6 +44,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
   }, [externalOpenRecordId, onExternalOpenConsumed]);
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [evolutionOpen, setEvolutionOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -81,10 +83,15 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
     [store.records]
   );
   const canCompare = comparableCount >= 2;
+  const filteredReviewedCount = useMemo(
+    () => filtered.filter((record) => record.status === "ready" && Boolean(record.coachReview)).length,
+    [filtered]
+  );
+  const canShowEvolution = filteredReviewedCount >= 2;
   const compareRecordA = compareIds[0] ? store.records.find((record) => record.id === compareIds[0]) : undefined;
   const compareRecordB = compareIds[1] ? store.records.find((record) => record.id === compareIds[1]) : undefined;
   const compareModalOpen = Boolean(compareRecordA && compareRecordB);
-  const showFilters = tags.length > 0 || canCompare;
+  const showFilters = tags.length > 0 || canCompare || canShowEvolution;
   const pro = store.analysisAccess;
   const firstResultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -225,6 +232,21 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                       </AppText>
                     </Pressable>
                   ) : null}
+                  {canShowEvolution ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        if (compareMode) exitCompareMode();
+                        setEvolutionOpen(true);
+                      }}
+                      style={styles.evolutionChip}
+                    >
+                      <TrendingUp color={tokens.green} size={13} strokeWidth={2.4} />
+                      <AppText size={12} weight="bold" color={tokens.green}>
+                        Evolution
+                      </AppText>
+                    </Pressable>
+                  ) : null}
                   {tags.length > 0 ? (
                     <FilterChip label="All" active={!filter} onPress={() => setFilter(undefined)} />
                   ) : null}
@@ -329,6 +351,8 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                 onExportVideo={store.exportRecordVideo}
                 onShareLink={store.shareRecordLink}
                 onPublishShare={store.publishRecordShare}
+                onRequestCoachReview={store.reviewRecordWithAi}
+                onCorrectJumpType={store.setRecordJumpType}
                 profileName={store.profile.name}
                 onRetry={(record) => store.retryRecord(record.id)}
                 onReprocess={(record) => {
@@ -354,6 +378,13 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
         recordB={compareRecordB}
         onSwap={swapComparePair}
         onClose={exitCompareMode}
+      />
+
+      <EvolutionModal
+        visible={evolutionOpen}
+        tag={filter}
+        records={filtered}
+        onClose={() => setEvolutionOpen(false)}
       />
 
       <SettingsSheet store={store} visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
@@ -503,6 +534,17 @@ const styles = StyleSheet.create({
   compareChipActive: {
     backgroundColor: tokens.electric,
     borderColor: tokens.graphite
+  },
+  evolutionChip: {
+    minHeight: 30,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: tokens.electric,
+    backgroundColor: tokens.electricSoft,
+    paddingHorizontal: 12
   },
   compareBanner: {
     flexDirection: "row",

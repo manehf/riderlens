@@ -40,8 +40,9 @@ import { getRecordTitle, getSystemTags } from "../services/analysis";
 import { createPlaybackController } from "../services/playbackController";
 import { loadRecordDetail } from "../services/recordStore";
 import { radius, spacing, tokens } from "../theme/tokens";
-import type { FilmstripFrame, JumpRecord, JumpRecordDetail } from "../types/domain";
+import type { FilmstripFrame, JumpCoachReview, JumpCoachType, JumpRecord, JumpRecordDetail } from "../types/domain";
 import { AppText, Button, Card, Chip, NumberText } from "./ui";
+import { JumpCoachCard } from "./JumpCoachCard";
 import { ShareJumpModal } from "./ShareJumpModal";
 
 type RecordCardProps = {
@@ -49,6 +50,8 @@ type RecordCardProps = {
   onExportVideo?: (record: JumpRecord, preferSkeleton?: boolean) => Promise<void>;
   onShareLink?: (record: JumpRecord) => Promise<void>;
   onPublishShare?: (record: JumpRecord, includeName: boolean) => Promise<string>;
+  onRequestCoachReview?: (recordId: string, userIntent?: JumpCoachType) => Promise<JumpCoachReview>;
+  onCorrectJumpType?: (recordId: string, jumpType: JumpCoachType) => void;
   profileName?: string;
   onRetry?: (record: JumpRecord) => void;
   /** Reopen the trim step to fix rotation or the window and rebuild the record. */
@@ -951,6 +954,8 @@ export function RecordCard({
   onExportVideo,
   onShareLink,
   onPublishShare,
+  onRequestCoachReview,
+  onCorrectJumpType,
   profileName,
   onRetry,
   onDelete,
@@ -1210,6 +1215,16 @@ export function RecordCard({
           />
         ) : null}
       </View>
+
+      {record.status === "ready" && onRequestCoachReview && onCorrectJumpType ? (
+        <View style={flush ? styles.sectionFlush : undefined}>
+          <JumpCoachCard
+            record={record}
+            onRequestReview={onRequestCoachReview}
+            onCorrectJumpType={onCorrectJumpType}
+          />
+        </View>
+      ) : null}
 
       <Modal
         visible={fullscreen}

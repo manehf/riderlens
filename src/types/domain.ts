@@ -140,6 +140,54 @@ export type FlightEstimate = {
 
 export type RecordStatus = "pending" | "processing" | "ready" | "failed";
 
+export type JumpCoachType =
+  | "straight_jump"
+  | "absorption"
+  | "drop"
+  | "bunnyhop"
+  | "whip"
+  | "scrub"
+  | "tabletop"
+  | "style_or_off_plane"
+  | "crash"
+  | "no_jump"
+  | "unclear";
+
+export type CoachConfidence = "high" | "medium" | "low";
+export type CameraAngle = "side" | "three_quarter" | "front_rear" | "unclear";
+export type CoachPhaseName = "approach" | "takeoff" | "air" | "landing" | "crash";
+export type EvolutionTrend = "improving" | "consistent" | "mixed" | "needs_more_runs";
+
+export type JumpCoachPhaseNote = {
+  phase: CoachPhaseName;
+  note: string;
+};
+
+export type JumpCoachReview = {
+  jumpType: JumpCoachType;
+  confidence: CoachConfidence;
+  cameraAngle: CameraAngle;
+  slowMotionSuspected: boolean;
+  summary: string;
+  phases: JumpCoachPhaseNote[];
+  positives: string[];
+  nextFocus: string;
+  caveat?: string;
+  model?: string;
+  reviewedAt?: string;
+};
+
+export type EvolutionReport = {
+  trend: EvolutionTrend;
+  summary: string;
+  improved: string[];
+  repeatingPattern?: string | null;
+  nextSessionFocus: string;
+  runCount: number;
+  tag?: string | null;
+  model?: string;
+};
+
 // Light metadata kept in the index; heavy payload (metrics/series/filmstrip) lives
 // in each record's detail file on disk.
 export type JumpRecord = {
@@ -193,6 +241,9 @@ export type JumpRecord = {
   origin?: "local" | "shared";
   sourceShareId?: string;
   sharedByName?: string;
+  /** On-demand AI Jump Coach review (Gemini 10 FPS) & optional 1-tap rider correction. */
+  coachReview?: JumpCoachReview;
+  userJumpType?: JumpCoachType;
   error?: string;
 };
 

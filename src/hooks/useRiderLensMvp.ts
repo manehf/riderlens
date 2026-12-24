@@ -61,10 +61,11 @@ import {
   saveRecords
 } from "../services/recordStore";
 import { createSetupShareText } from "../services/setupShare";
+import { requestJumpCoachReview } from "../services/jumpCoach";
 import { importSharedJumpFiles, type SharedJumpManifest } from "../services/sharedImport";
 import { loadOnboardingCompleted, saveOnboardingCompleted, shouldShowOnboarding } from "../services/onboarding";
 import { deleteLibraryVideo, persistVideoToLibrary } from "../services/videoLibrary";
-import type { GarageState, JumpRecord, PermissionLevel, RiderProfile, SkillType, ToolMeasurement } from "../types/domain";
+import type { GarageState, JumpCoachReview, JumpCoachType, JumpRecord, PermissionLevel, RiderProfile, SkillType, ToolMeasurement } from "../types/domain";
 
 const STORAGE_KEY = "riderlens:mvp-state:v2";
 const AUTO_RETRY_INTERVAL_MS = 5_000;
@@ -132,6 +133,8 @@ export type RiderLensStore = {
   shareRecordLink: (record: JumpRecord) => Promise<void>;
   publishRecordShare: (record: JumpRecord, includeName: boolean) => Promise<string>;
   importSharedJump: (manifest: SharedJumpManifest, optionalTag?: string) => Promise<JumpRecord>;
+  reviewRecordWithAi: (recordId: string, userIntent?: JumpCoachType) => Promise<JumpCoachReview>;
+  setRecordJumpType: (recordId: string, jumpType: JumpCoachType) => void;
   uploadVideoFromLibrary: () => Promise<void>;
   showOnboarding: boolean;
   completeOnboarding: () => void;
@@ -584,6 +587,7 @@ export function useRiderLensMvp(): RiderLensStore {
           shareUrl: undefined,
           shareId: undefined,
           shareDeleteToken: undefined,
+          coachReview: undefined,
           error: undefined
         };
         trackAnalysisEvent("analysis_started", updated.id, {
@@ -891,6 +895,38 @@ export function useRiderLensMvp(): RiderLensStore {
     [setRecords]
   );
 
+  const reviewRecordWithAi = useCallback(
+    async (recordId: string, userIntent?: JumpCoachType): Promise<JumpCoachReview> => {
+      const record = recordsRef.current.find((item) => item.id === recordId);
+      const videoUri = record?.clipUri ?? record?.skeletonClipUri;
+      if (!record || !videoUri) {
+        throw new Error("This jump does not have a processed video clip yet.");
+      }
+      const review = await requestJumpCoachReview({
+        videoUri,
+        userIntent: userIntent ?? record.userJumpType,
+        skillType: record.skillType
+      });
+      updateRecord(recordId, (current) => ({
+        ...current,
+        coachReview: review,
+        userJumpType: userIntent ?? current.userJumpType
+      }));
+      return review;
+    },
+    [updateRecord]
+  );
+
+  const setRecordJumpType = useCallback(
+    (recordId: string, jumpType: JumpCoachType) => {
+      updateRecord(recordId, (current) => ({
+        ...current,
+        userJumpType: jumpType
+      }));
+    },
+    [updateRecord]
+  );
+
   const shareRecordLink = useCallback(
     async (record: JumpRecord) => {
       try {
@@ -1140,6 +1176,8 @@ export function useRiderLensMvp(): RiderLensStore {
     shareRecordLink,
     publishRecordShare,
     importSharedJump,
+    reviewRecordWithAi,
+    setRecordJumpType,
     uploadVideoFromLibrary,
     showOnboarding,
     completeOnboarding,
