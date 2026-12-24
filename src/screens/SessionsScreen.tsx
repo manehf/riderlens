@@ -159,9 +159,15 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                   pressed && styles.headerActionPressed
                 ]}
               >
-                <Sparkles color={pro.isPro ? tokens.electric : tokens.graphite} size={13} strokeWidth={2.5} />
-                <AppText weight="bold" size={12} color={pro.isPro ? tokens.electric : tokens.graphite} numberOfLines={1}>
-                  {pro.isPro ? "PRO" : pro.freeRemaining > 0 ? `${pro.freeRemaining} left · Pro` : "Start trial"}
+                <Sparkles color={pro.isPro ? tokens.electric : tokens.graphite} size={12} strokeWidth={2.5} />
+                <AppText
+                  weight="bold"
+                  size={11}
+                  color={pro.isPro ? tokens.electric : tokens.graphite}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
+                >
+                  {pro.isPro ? "PRO" : pro.freeRemaining > 0 ? `${pro.freeRemaining} free` : "Go Pro"}
                 </AppText>
               </Pressable>
             ) : null}
@@ -454,9 +460,9 @@ const styles = StyleSheet.create({
     minHeight: 34,
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
     borderRadius: radius.pill,
-    paddingHorizontal: 11
+    paddingHorizontal: 10
   },
   proBadgeFree: {
     backgroundColor: tokens.electric
@@ -465,8 +471,8 @@ const styles = StyleSheet.create({
     backgroundColor: tokens.graphite
   },
   settingsButton: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.pill,

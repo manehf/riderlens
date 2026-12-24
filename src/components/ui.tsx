@@ -12,14 +12,27 @@ type TextProps = PropsWithChildren<{
   weight?: "regular" | "semi" | "bold";
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
+  maxFontSizeMultiplier?: number;
 }>;
 
-export function AppText({ children, color = tokens.text, size = 15, weight = "regular", style, numberOfLines }: TextProps) {
+export function AppText({
+  children,
+  color = tokens.text,
+  size = 15,
+  weight = "regular",
+  style,
+  numberOfLines,
+  maxFontSizeMultiplier
+}: TextProps) {
   const fontFamily =
     weight === "bold" ? tokens.fontUiBold : weight === "semi" ? tokens.fontUiSemiBold : tokens.fontUi;
 
   return (
-    <Text numberOfLines={numberOfLines} style={[styles.text, { color, fontSize: size, fontFamily }, style]}>
+    <Text
+      numberOfLines={numberOfLines}
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
+      style={[styles.text, { color, fontSize: size, fontFamily }, style]}
+    >
       {children}
     </Text>
   );
@@ -54,10 +67,22 @@ export function NumberText(props: TextProps) {
 
 /** Display face for the loud moments: wordmark and screen titles only.
  * Body text stays on Plex — this is the poster voice, not the reading voice. */
-export function DisplayText({ children, color = tokens.text, size = 26, style, numberOfLines }: TextProps) {
+export function DisplayText({
+  children,
+  color = tokens.text,
+  size = 26,
+  style,
+  numberOfLines,
+  adjustsFontSizeToFit,
+  minimumFontScale,
+  maxFontSizeMultiplier
+}: TextProps & { adjustsFontSizeToFit?: boolean; minimumFontScale?: number }) {
   return (
     <Text
       numberOfLines={numberOfLines}
+      adjustsFontSizeToFit={adjustsFontSizeToFit}
+      minimumFontScale={minimumFontScale}
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
       style={[{ fontFamily: tokens.fontDisplay, fontSize: size, color, letterSpacing: 0.5 }, style]}
     >
       {children}
@@ -259,18 +284,34 @@ export function BrandHeader({ subtitle, action }: BrandHeaderProps) {
     <View style={styles.brandHeader}>
       <View style={styles.brandRow}>
         <Image source={require("../../assets/brand-mark.png")} style={styles.brandMark} />
-        <View>
-          <DisplayText size={26}>RIDERLENS</DisplayText>
+        <View style={styles.brandTextWrap}>
+          <DisplayText
+            size={24}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            maxFontSizeMultiplier={1.15}
+          >
+            RIDERLENS
+          </DisplayText>
           {subtitle ? (
             /* Tagline mirrors the brand lockup: same condensed caps as the
              * wordmark at roughly a third of its size, same ink. */
-            <DisplayText size={10.5} color={tokens.text} style={styles.brandTagline}>
+            <DisplayText
+              size={9.5}
+              color={tokens.text}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              maxFontSizeMultiplier={1.15}
+              style={styles.brandTagline}
+            >
               {subtitle}
             </DisplayText>
           ) : null}
         </View>
       </View>
-      {action}
+      {action ? <View style={styles.brandAction}>{action}</View> : null}
     </View>
   );
 }
@@ -454,23 +495,33 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.xl,
     paddingBottom: spacing.lg
   },
   brandRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md
+    gap: 8
+  },
+  brandTextWrap: {
+    flex: 1,
+    minWidth: 0
+  },
+  brandAction: {
+    flexShrink: 0
   },
   brandMark: {
-    width: 52,
-    height: 52,
-    borderRadius: 14
+    width: 42,
+    height: 42,
+    borderRadius: 11,
+    flexShrink: 0
   },
   brandTagline: {
-    letterSpacing: 1.05,
+    letterSpacing: 0.45,
     textTransform: "uppercase",
     marginTop: 1,
     opacity: 0.85
