@@ -18,6 +18,7 @@ type SettingsSheetProps = {
   store: RiderLensStore;
   visible: boolean;
   onClose: () => void;
+  onRequestUpgrade?: () => void;
 };
 
 const CM_PER_INCH = 2.54;
@@ -76,7 +77,7 @@ function formatSupportIdPreview(appUserId: string): string {
   return `••••${trimmed.slice(-6)}`;
 }
 
-export function SettingsSheet({ store, visible, onClose }: SettingsSheetProps) {
+export function SettingsSheet({ store, visible, onClose, onRequestUpgrade }: SettingsSheetProps) {
   const { profile } = store;
   const version = Constants.expoConfig?.version ?? "dev";
   const [nameDraft, setNameDraft] = useState(profile.name ?? "");
@@ -171,7 +172,13 @@ export function SettingsSheet({ store, visible, onClose }: SettingsSheetProps) {
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => void pro.upgrade({ paywall_source: "settings", free_used: pro.freeUsed, free_limit: pro.freeLimit, free_remaining: pro.freeRemaining })}
+                    onPress={() => {
+                      if (onRequestUpgrade) {
+                        onRequestUpgrade();
+                        return;
+                      }
+                      void pro.upgrade({ paywall_source: "settings", free_used: pro.freeUsed, free_limit: pro.freeLimit, free_remaining: pro.freeRemaining });
+                    }}
                     style={styles.upgradeButton}
                   >
                     <AppText weight="bold" size={14} color={tokens.graphite}>

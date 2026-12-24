@@ -126,8 +126,14 @@ export function onProStatusChange(listener: (isPro: boolean) => void): () => voi
 const presentPaywall = createPaywallPresenter({
   present: async () => {
     const ui = purchasesUi();
-    if (!ui || !configured) throw { code: "billing_unavailable" };
-    return ui.presentPaywallIfNeeded({ requiredEntitlementIdentifier: PRO_ENTITLEMENT_ID });
+    if (!ui || !configured) {
+      if (__DEV__) console.warn("[RevenueCat] Paywall unavailable", { hasUi: Boolean(ui), configured });
+      throw { code: "billing_unavailable" };
+    }
+    if (__DEV__) console.log("[RevenueCat] Presenting paywall for entitlement:", PRO_ENTITLEMENT_ID);
+    const result = await ui.presentPaywallIfNeeded({ requiredEntitlementIdentifier: PRO_ENTITLEMENT_ID });
+    if (__DEV__) console.log("[RevenueCat] Paywall result:", result);
+    return result;
   },
   readPro: isProUser,
   track: trackBillingEvent,

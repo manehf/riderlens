@@ -99,7 +99,7 @@ function App() {
         free_limit: store.analysisAccess.freeLimit,
         free_remaining: store.analysisAccess.freeRemaining
       });
-    }, 350);
+    }, 550);
   }
 
   useEffect(() => {

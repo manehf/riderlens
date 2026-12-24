@@ -50,6 +50,7 @@ type RecordCardProps = {
   onExportVideo?: (record: JumpRecord, preferSkeleton?: boolean) => Promise<void>;
   onShareLink?: (record: JumpRecord) => Promise<void>;
   onPublishShare?: (record: JumpRecord, includeName: boolean) => Promise<string>;
+  onOpenShareModal?: () => void;
   onRequestCoachReview?: (recordId: string, userIntent?: JumpCoachType) => Promise<JumpCoachReview>;
   onCorrectJumpType?: (recordId: string, jumpType: JumpCoachType) => void;
   profileName?: string;
@@ -954,6 +955,7 @@ export function RecordCard({
   onExportVideo,
   onShareLink,
   onPublishShare,
+  onOpenShareModal,
   onRequestCoachReview,
   onCorrectJumpType,
   profileName,
@@ -1156,13 +1158,17 @@ export function RecordCard({
       ) : null}
 
       <View style={[styles.actions, flush && styles.sectionFlush]}>
-        {record.status === "ready" && (onPublishShare || onShareLink) ? (
+        {record.status === "ready" && (onOpenShareModal || onPublishShare || onShareLink) ? (
           <Button
             icon={Share2}
             variant="secondary"
             size="sm"
             disabled={sharingLink}
             onPress={() => {
+              if (onOpenShareModal) {
+                onOpenShareModal();
+                return;
+              }
               if (onPublishShare) {
                 setShareModalOpen(true);
                 return;
@@ -1173,7 +1179,7 @@ export function RecordCard({
             }}
             style={styles.actionButton}
           >
-            {sharingLink ? "Preparing..." : onPublishShare ? "Share / QR" : "Share"}
+            {sharingLink ? "Preparing..." : onOpenShareModal || onPublishShare ? "Share / QR" : "Share"}
           </Button>
         ) : null}
         {record.status === "ready" && onReprocess ? (

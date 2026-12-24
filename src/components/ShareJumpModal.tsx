@@ -11,6 +11,8 @@ import { AppText, Button, Card, DisplayText } from "./ui";
 
 type ShareJumpModalProps = {
   visible: boolean;
+  /** Render as an in-sheet overlay to avoid stacking a second native Modal on iOS. */
+  inline?: boolean;
   record?: JumpRecord;
   profileName?: string;
   onPublishShare: (record: JumpRecord, includeName: boolean) => Promise<string | undefined>;
@@ -19,6 +21,7 @@ type ShareJumpModalProps = {
 
 export function ShareJumpModal({
   visible,
+  inline = false,
   record,
   profileName,
   onPublishShare,
@@ -38,7 +41,7 @@ export function ShareJumpModal({
     }
   }, [visible, record?.id]);
 
-  if (!record) return null;
+  if (!record || (inline && !visible)) return null;
 
   async function handlePublish() {
     if (!record || publishing) return;
@@ -75,9 +78,8 @@ export function ShareJumpModal({
     }
   }
 
-  return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
+  const body = (
+    <SafeAreaView style={styles.root} edges={inline ? ["bottom"] : ["top", "bottom"]}>
         <View style={styles.header}>
           <DisplayText size={24}>SHARE JUMP</DisplayText>
           <Pressable accessibilityRole="button" accessibilityLabel="Close share sheet" onPress={onClose} style={styles.closeBtn}>
@@ -167,11 +169,25 @@ export function ShareJumpModal({
           )}
         </View>
       </SafeAreaView>
+  );
+
+  if (inline) {
+    return <View style={styles.inlineOverlay}>{body}</View>;
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      {body}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  inlineOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: tokens.background,
+    zIndex: 20
+  },
   root: {
     flex: 1,
     backgroundColor: tokens.background

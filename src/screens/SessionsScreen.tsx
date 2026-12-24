@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { CompareModal } from "../components/CompareModal";
 import { EvolutionModal } from "../components/EvolutionModal";
 import { RecordCard } from "../components/RecordCard";
+import { ShareJumpModal } from "../components/ShareJumpModal";
 import { SettingsSheet } from "./SettingsSheet";
 import { AppText, BrandHeader, Card, Chip, NumberText } from "../components/ui";
 import type { RiderLensStore } from "../hooks/useRiderLensMvp";
@@ -37,6 +38,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
   const [filter, setFilter] = useState<string | undefined>();
   // The library is just the grid; a tapped record opens in a full-screen sheet.
   const [openRecordId, setOpenRecordId] = useState<string | undefined>();
+  const [shareOverlayOpen, setShareOverlayOpen] = useState(false);
 
   useEffect(() => {
     if (!externalOpenRecordId) return;
@@ -129,14 +131,30 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
 
   function closeOpenRecord() {
     const viewedReady = openRecord?.status === "ready";
+    setShareOverlayOpen(false);
     setOpenRecordId(undefined);
     if (viewedReady && pro.available && pro.ready && !pro.isPro && !pro.firstResultPaywallShown) {
       if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
       // Let iOS finish dismissing the pageSheet modal before presenting the native paywall.
       firstResultTimerRef.current = setTimeout(() => {
         pro.presentFirstResultPaywall();
-      }, 350);
+      }, 550);
     }
+  }
+
+  function requestUpgradeFromSettings() {
+    setSettingsOpen(false);
+    if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
+    // Let iOS finish dismissing the Settings pageSheet before presenting the
+    // native RevenueCat paywall so UIKit never drops modal-over-modal.
+    firstResultTimerRef.current = setTimeout(() => {
+      void pro.upgrade({
+        paywall_source: "settings",
+        free_used: pro.freeUsed,
+        free_limit: pro.freeLimit,
+        free_remaining: pro.freeRemaining
+      });
+    }, 550);
   }
 
   return (
@@ -351,7 +369,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                 flush
                 onExportVideo={store.exportRecordVideo}
                 onShareLink={store.shareRecordLink}
-                onPublishShare={store.publishRecordShare}
+                onOpenShareModal={() => setShareOverlayOpen(true)}
                 onRequestCoachReview={store.reviewRecordWithAi}
                 onCorrectJumpType={store.setRecordJumpType}
                 profileName={store.profile.name}
@@ -361,6 +379,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                   store.reprocessRecord(record.id);
                 }}
                 onDelete={(record) => {
+                  setShareOverlayOpen(false);
                   setOpenRecordId(undefined);
                   store.deleteRecord(record.id);
                 }}
@@ -369,6 +388,14 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                 tagSuggestions={store.knownTags}
               />
             </ScrollView>
+            <ShareJumpModal
+              visible={shareOverlayOpen}
+              inline
+              record={openRecord}
+              profileName={store.profile.name}
+              onPublishShare={store.publishRecordShare}
+              onClose={() => setShareOverlayOpen(false)}
+            />
           </SafeAreaView>
         ) : null}
       </Modal>
@@ -388,7 +415,12 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
         onClose={() => setEvolutionOpen(false)}
       />
 
-      <SettingsSheet store={store} visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsSheet
+        store={store}
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onRequestUpgrade={requestUpgradeFromSettings}
+      />
     </View>
   );
 }
