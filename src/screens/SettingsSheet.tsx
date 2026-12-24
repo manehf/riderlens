@@ -19,6 +19,7 @@ type SettingsSheetProps = {
   visible: boolean;
   onClose: () => void;
   onRequestUpgrade?: () => void;
+  onDismiss?: () => void;
 };
 
 const CM_PER_INCH = 2.54;
@@ -77,7 +78,7 @@ function formatSupportIdPreview(appUserId: string): string {
   return `••••${trimmed.slice(-6)}`;
 }
 
-export function SettingsSheet({ store, visible, onClose, onRequestUpgrade }: SettingsSheetProps) {
+export function SettingsSheet({ store, visible, onClose, onRequestUpgrade, onDismiss }: SettingsSheetProps) {
   const { profile } = store;
   const version = Constants.expoConfig?.version ?? "dev";
   const [nameDraft, setNameDraft] = useState(profile.name ?? "");
@@ -132,7 +133,7 @@ export function SettingsSheet({ store, visible, onClose, onRequestUpgrade }: Set
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} onDismiss={onDismiss}>
       <SafeAreaView style={styles.sheetRoot} edges={["top", "bottom"]}>
         <View style={styles.sheetHeader}>
           <DisplayText size={24}>SETTINGS</DisplayText>

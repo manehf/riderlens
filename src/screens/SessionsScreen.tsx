@@ -1,6 +1,6 @@
 import { Columns2, FileVideo, Settings, Sparkles, TrendingUp, X } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { FlatList, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CompareModal } from "../components/CompareModal";
@@ -97,6 +97,8 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
   const showFilters = tags.length > 0 || canCompare || canShowEvolution;
   const pro = store.analysisAccess;
   const firstResultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFirstResultPaywallRef = useRef(false);
+  const pendingSettingsUpgradeRef = useRef(false);
 
   function exitCompareMode() {
     setCompareMode(false);
@@ -129,32 +131,53 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
     []
   );
 
+  function flushFirstResultPaywall() {
+    if (!pendingFirstResultPaywallRef.current) return;
+    pendingFirstResultPaywallRef.current = false;
+    if (firstResultTimerRef.current) {
+      clearTimeout(firstResultTimerRef.current);
+      firstResultTimerRef.current = null;
+    }
+    pro.presentFirstResultPaywall();
+  }
+
+  function flushSettingsUpgrade() {
+    if (!pendingSettingsUpgradeRef.current) return;
+    pendingSettingsUpgradeRef.current = false;
+    if (firstResultTimerRef.current) {
+      clearTimeout(firstResultTimerRef.current);
+      firstResultTimerRef.current = null;
+    }
+    void pro.upgrade({
+      paywall_source: "settings",
+      free_used: pro.freeUsed,
+      free_limit: pro.freeLimit,
+      free_remaining: pro.freeRemaining
+    });
+  }
+
   function closeOpenRecord() {
     const viewedReady = openRecord?.status === "ready";
     setShareOverlayOpen(false);
     setOpenRecordId(undefined);
     if (viewedReady && pro.available && pro.ready && !pro.isPro && !pro.firstResultPaywallShown) {
+      pendingFirstResultPaywallRef.current = true;
       if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
-      // Let iOS finish dismissing the pageSheet modal before presenting the native paywall.
-      firstResultTimerRef.current = setTimeout(() => {
-        pro.presentFirstResultPaywall();
-      }, 550);
+      // On iOS, Modal onDismiss fires once UIKit finishes tearing down the sheet.
+      // Android does not reliably emit onDismiss, so keep a fallback timer.
+      if (Platform.OS !== "ios") {
+        firstResultTimerRef.current = setTimeout(flushFirstResultPaywall, 300);
+      }
     }
   }
 
   function requestUpgradeFromSettings() {
+    pendingSettingsUpgradeRef.current = true;
     setSettingsOpen(false);
     if (firstResultTimerRef.current) clearTimeout(firstResultTimerRef.current);
-    // Let iOS finish dismissing the Settings pageSheet before presenting the
-    // native RevenueCat paywall so UIKit never drops modal-over-modal.
-    firstResultTimerRef.current = setTimeout(() => {
-      void pro.upgrade({
-        paywall_source: "settings",
-        free_used: pro.freeUsed,
-        free_limit: pro.freeLimit,
-        free_remaining: pro.freeRemaining
-      });
-    }, 550);
+    if (Platform.OS !== "ios") {
+      firstResultTimerRef.current = setTimeout(flushSettingsUpgrade, 300);
+    }
   }
 
   return (
@@ -331,6 +354,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
         presentationStyle="pageSheet"
         supportedOrientations={["portrait"]}
         onRequestClose={closeOpenRecord}
+        onDismiss={flushFirstResultPaywall}
       >
         {openRecord ? (
           <SafeAreaView style={styles.sheetRoot} edges={["top", "bottom"]}>
@@ -375,6 +399,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
                 profileName={store.profile.name}
                 onRetry={(record) => store.retryRecord(record.id)}
                 onReprocess={(record) => {
+                  setShareOverlayOpen(false);
                   setOpenRecordId(undefined);
                   store.reprocessRecord(record.id);
                 }}
@@ -420,6 +445,7 @@ export function SessionsScreen({ store, externalOpenRecordId, onExternalOpenCons
         visible={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onRequestUpgrade={requestUpgradeFromSettings}
+        onDismiss={flushSettingsUpgrade}
       />
     </View>
   );

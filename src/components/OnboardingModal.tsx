@@ -1,7 +1,7 @@
 import { ArrowRight, Camera, Check, Film, ShieldCheck, Sparkles, Timer, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText, Button, Card, DisplayText } from "./ui";
 import { radius, spacing, tokens } from "../theme/tokens";
@@ -13,6 +13,7 @@ type OnboardingModalProps = {
   freeLimit: number;
   onCompleteFree: () => void;
   onCompleteWithTrial: () => void;
+  onDismiss?: () => void;
 };
 
 const TOTAL_STEPS = 3;
@@ -23,9 +24,11 @@ export function OnboardingModal({
   isPro,
   freeLimit,
   onCompleteFree,
-  onCompleteWithTrial
+  onCompleteWithTrial,
+  onDismiss
 }: OnboardingModalProps) {
   const [step, setStep] = useState(0);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     if (visible) setStep(0);
@@ -34,8 +37,18 @@ export function OnboardingModal({
   const showTrialOffer = proAvailable && !isPro;
 
   return (
-    <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={onCompleteFree}>
-      <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
+    <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={onCompleteFree} onDismiss={onDismiss}>
+      <View
+        style={[
+          styles.root,
+          {
+            paddingTop: Math.max(insets.top, spacing.sm),
+            paddingBottom: Math.max(insets.bottom, spacing.sm),
+            paddingLeft: insets.left,
+            paddingRight: insets.right
+          }
+        ]}
+      >
         <View style={styles.topBar}>
           <View style={styles.progressRow} accessibilityLabel={`Step ${step + 1} of ${TOTAL_STEPS}`}>
             {Array.from({ length: TOTAL_STEPS }).map((_, index) => (
@@ -178,7 +191,7 @@ export function OnboardingModal({
             </Button>
           )}
         </View>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

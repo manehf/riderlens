@@ -26,7 +26,7 @@ import {
   View,
   useWindowDimensions
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getRecordTitle } from "../services/analysis";
 import {
@@ -89,6 +89,7 @@ function CompareFrameWindow({ frames, index }: { frames: FilmstripFrame[]; index
 
 export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: CompareModalProps) {
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isLandscape = width > height;
 
   const [mode, setMode] = useState<ViewerMode>("skeleton");
@@ -456,7 +457,17 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" supportedOrientations={["portrait", "landscape"]} onRequestClose={handleClose}>
       <StatusBar style="light" />
-      <SafeAreaView style={styles.root} edges={["top", "bottom", "left", "right"]}>
+      <View
+        style={[
+          styles.root,
+          {
+            paddingTop: Math.max(insets.top, spacing.sm),
+            paddingBottom: Math.max(insets.bottom, spacing.sm),
+            paddingLeft: insets.left,
+            paddingRight: insets.right
+          }
+        ]}
+      >
         {/* Top bar */}
         <View style={styles.header}>
           <View style={styles.lensToggle}>
@@ -680,7 +691,7 @@ export function CompareModal({ visible, recordA, recordB, onSwap, onClose }: Com
             </View>
           </View>
         </View>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

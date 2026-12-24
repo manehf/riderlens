@@ -75,6 +75,7 @@ function App() {
   const [captureIntent, setCaptureIntent] = useState<"camera" | undefined>();
   const store = useRiderLensMvp();
   const onboardingPaywallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOnboardingPaywallRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -84,22 +85,32 @@ function App() {
     };
   }, []);
 
+  function flushOnboardingPaywall() {
+    if (!pendingOnboardingPaywallRef.current) return;
+    pendingOnboardingPaywallRef.current = false;
+    if (onboardingPaywallTimerRef.current) {
+      clearTimeout(onboardingPaywallTimerRef.current);
+      onboardingPaywallTimerRef.current = null;
+    }
+    void store.analysisAccess.upgrade({
+      paywall_source: "onboarding",
+      free_used: store.analysisAccess.freeUsed,
+      free_limit: store.analysisAccess.freeLimit,
+      free_remaining: store.analysisAccess.freeRemaining
+    });
+  }
+
   function handleOnboardingTrial() {
+    pendingOnboardingPaywallRef.current = true;
     store.completeOnboarding();
     if (onboardingPaywallTimerRef.current) {
       clearTimeout(onboardingPaywallTimerRef.current);
     }
-    // Wait for iOS to finish dismissing the fullScreen onboarding modal before
-    // presenting RevenueCat's native modal paywall.
-    onboardingPaywallTimerRef.current = setTimeout(() => {
-      onboardingPaywallTimerRef.current = null;
-      void store.analysisAccess.upgrade({
-        paywall_source: "onboarding",
-        free_used: store.analysisAccess.freeUsed,
-        free_limit: store.analysisAccess.freeLimit,
-        free_remaining: store.analysisAccess.freeRemaining
-      });
-    }, 550);
+    // On iOS, Modal onDismiss fires once UIKit finishes dismissing onboarding.
+    // On Android, use a fallback timer since onDismiss is not guaranteed.
+    if (Platform.OS !== "ios") {
+      onboardingPaywallTimerRef.current = setTimeout(flushOnboardingPaywall, 300);
+    }
   }
 
   useEffect(() => {
@@ -222,6 +233,7 @@ function App() {
             freeLimit={store.analysisAccess.freeLimit}
             onCompleteFree={store.completeOnboarding}
             onCompleteWithTrial={handleOnboardingTrial}
+            onDismiss={flushOnboardingPaywall}
           />
           <AppUpdatePrompt notice={appUpdate} onDismiss={dismissUpdatePrompt} />
         </Screen>
