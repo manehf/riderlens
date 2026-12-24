@@ -5,6 +5,24 @@ Deep background: `riderlens-mvp-plan.md` (product), `riderlens-architecture-infr
 
 ---
 
+## December 24: v1.1.0 release batch (`feat/v1.1` → `main`)
+
+- **3-step form-free Onboarding + Share RiderLens**: zero body-measurement fields, ends on soft 7-day trial paywall (`paywall_source: "onboarding"`), plus 1-tap `Share RiderLens` + Privacy/Terms links in `SettingsSheet`.
+- **Synchronized Side-by-Side Comparison (`CompareModal`, Free)**: compare any 2 analyzed jumps in portrait stack or landscape side-by-side, `Skeleton / Video` toggle, `Both | Jump A | Jump B` individual alignment with persistent per-pair anchor points across reloads and swaps, `1× / ½× / ¼×` playback.
+- **QR Jump Sharing & Free Deep-Link Import**: inline `ShareJumpModal` (`QrCodeSvg`, `s.riderlens.app/{id}`), `GET /s/{share_id}/manifest.json`, and `ImportShareModal` (`Free · No credit used`, offline local copy, 0 RTMPose credits).
+- **AI Jump Coach (`gemini-3.8-flash` 10 FPS @ 720px, `thinkingLevel=LOW`) & Longitudinal Evolution (Pro)**:
+  - Per-jump type classification + phase breakdown + positives + single next-run cue + 1-tap `Correct type` (1 free correction retry per jump on Free) + grid jump-type badge.
+  - Free tier: 3 RTMPose analyses + 3 AI Jump Coach reviews + max 2 Rebuilds/ready jump + Compare & QR import free.
+  - Pro tier: Unlimited RTMPose analyses + AI Jump Coach & Evolution (fair-use cap 100/mo, persistent `AsyncStorage` cache, serial lock, cooldowns).
+- **Worker Hardening (deployed to Fly.io)**: persistent WAL SQLite guard (`/data/jobs/guard.sqlite3`) surviving 5-min scale-to-zero, daily global USD circuit breaker (`$2.50/day`), IPv6 `/64` normalization, clip duration (`<=10.5s` / `-t 10`) & `positives` length caps, `Semaphore(2)`, dead legacy routes disabled in prod (`404`), and idle-timer fix in `serve.py`.
+- **Legal & Reliability Fixes**: updated `site/privacy` (Google Gemini + Share/QR) and `site/terms` (AI informational disclaimer + Fair Use), deterministic iOS `<Modal onDismiss>` paywall transitions, fullscreen safe-area fix, narrow 360dp Android header fix, and guarded `ScreenOrientation` / Meta SDK calls.
+- **Deferred to `v1.2`**:
+  - **AI phase timestamp markers (`Takeoff` / `Peak Air` / `Landing` / `Crash`)**: ask Gemini 10 FPS for approximate clip timestamps at ~$0 extra cost to power filmstrip phase tags, 1-tap jump-to-phase shortcuts, and automatic takeoff alignment in `Compare` (never used for uncalibrated height/airtime numbers).
+  - **Onboarding Step 3 dedicated frame-by-frame visual**: replace repeated paywall hero image with a custom frame-sequence graphic.
+  - **Optional read-only `coachReview` inside `SharedJumpManifest`**: lets QR recipients see AI Coach value at $0 API cost.
+
+---
+
 ## December 23–24: paywall v2 + 7-day trial live, mobile 1.0.6 P0 & conversion batch
 
 - **Live in stores & RevenueCat (no app rebuild required)**:

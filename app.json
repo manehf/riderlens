@@ -2,7 +2,7 @@
   "expo": {
     "name": "RiderLens",
     "slug": "riderlens",
-    "version": "1.0.6",
+    "version": "1.1.0",
     "orientation": "default",
     "scheme": "riderlens",
     "userInterfaceStyle": "light",
