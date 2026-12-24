@@ -1194,14 +1194,39 @@ export function RecordCard({
             icon={RefreshCcw}
             variant="secondary"
             size="sm"
-            accessibilityLabel="Reprocess this record"
+            accessibilityLabel="Rebuild or re-trim this record"
             onPress={() => onReprocess(record)}
-            style={styles.iconAction}
-          />
+            style={styles.rebuildButton}
+          >
+            Rebuild
+          </Button>
         ) : null}
-        {(record.status === "pending" || record.status === "failed" || waitingForServer) && onRetry ? (
+        {record.status === "failed" && record.analysisRetryable === false && onReprocess ? (
+          <Button
+            icon={RefreshCcw}
+            size="sm"
+            accessibilityLabel="Rebuild or re-trim this record"
+            onPress={() => onReprocess(record)}
+            style={styles.actionButton}
+          >
+            Rebuild
+          </Button>
+        ) : null}
+        {(record.status === "pending" || (record.status === "failed" && record.analysisRetryable !== false) || waitingForServer) && onRetry ? (
           <Button icon={RefreshCcw} size="sm" disabled={retrySeconds > 0 || record.status === "processing"} onPress={() => onRetry(record)} style={styles.actionButton}>
             {retrySeconds > 0 ? `${waitingForServer ? "Check" : "Retry"} in ${retrySeconds}s` : waitingForServer ? "Check status" : "Retry"}
+          </Button>
+        ) : null}
+        {(record.status === "pending" || (record.status === "failed" && record.analysisRetryable !== false)) && !waitingForServer && onReprocess ? (
+          <Button
+            icon={RefreshCcw}
+            variant="secondary"
+            size="sm"
+            accessibilityLabel="Rebuild or re-trim this record"
+            onPress={() => onReprocess(record)}
+            style={styles.rebuildButton}
+          >
+            Rebuild
           </Button>
         ) : null}
         {onDelete ? (
@@ -1672,13 +1697,16 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: "row",
-    gap: spacing.md
+    gap: spacing.sm
   },
   actionButton: {
     flex: 1
   },
+  rebuildButton: {
+    paddingHorizontal: 12
+  },
   iconAction: {
-    width: 46
+    width: 40
   },
   zoomOverlay: {
     flex: 1,
