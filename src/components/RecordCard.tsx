@@ -997,7 +997,7 @@ export function RecordCard({
     // Remount the inline viewer paused at the shared frame while hidden.
     setViewerEpoch((epoch) => epoch + 1);
     // Fullscreen may rotate; the rest of the app stays portrait.
-    void ScreenOrientation.unlockAsync();
+    void ScreenOrientation.unlockAsync().catch(() => undefined);
   }, []);
 
   const closeFullscreen = useCallback(() => {

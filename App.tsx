@@ -56,7 +56,7 @@ function App() {
 
   // The app lives in portrait; fullscreen video unlocks rotation temporarily.
   useEffect(() => {
-    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
     void initializeProductAnalytics();
   }, []);
 
